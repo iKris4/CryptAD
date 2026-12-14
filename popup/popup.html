@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NullAD Lite</title>
+  <title>CryptAD</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body data-status="active">
@@ -11,52 +11,54 @@
     <!-- Top Header -->
     <header class="header">
       <div class="brand">
-        <img src="../icons/icon32.png" alt="NullAD Lite" class="brand-logo" />
-        <span class="brand-name">NullAD Lite</span>
+        <div class="brand-logo-wrap">
+          <img src="../icons/icon128.png" alt="CryptAD" class="brand-logo" />
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">CryptAD</span>
+          <span class="brand-badge">Shield</span>
+        </div>
       </div>
 
-      <div class="header-actions">
-        <button id="btn-about" class="icon-btn" type="button" title="Acerca de" aria-label="Acerca de NullAD Lite">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="16" x2="12" y2="12"></line>
-            <line x1="12" y1="8" x2="12.01" y2="8"></line>
-          </svg>
-        </button>
-
-        <button id="btn-options" class="icon-btn" type="button" title="Configuración" aria-label="Abrir configuración">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
-          </svg>
-        </button>
-      </div>
-    </header>
-
-    <!-- Protection Hero Card -->
-    <section class="hero-card">
-      <button id="btn-power" class="power-btn active" type="button" title="Activar o desactivar protección" aria-label="Interruptor principal" aria-pressed="true">
+      <button
+        id="btn-power"
+        class="power-icon-btn"
+        type="button"
+        title="Desactivar o activar la extensión globalmente"
+        aria-label="Interruptor global de CryptAD"
+        aria-pressed="true"
+      >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
           <line x1="12" y1="2" x2="12" y2="12"></line>
         </svg>
       </button>
+    </header>
 
-      <div class="hero-status">
+    <!-- Active Tab Hero Card -->
+    <section class="site-card" aria-label="Estado de la pestaña activa">
+      <div class="site-top-row">
         <div class="status-pill">
-          <span class="status-dot"></span>
-          <span id="status-label">Protegido</span>
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-label" class="status-line">Protegido</span>
         </div>
-        <div id="site-hostname" class="site-host" title="">Cargando...</div>
+
+        <button
+          id="toggle-site"
+          class="switch switch-hero"
+          type="button"
+          role="switch"
+          aria-checked="true"
+          aria-label="Activar o pausar protección en este sitio"
+        ></button>
       </div>
 
-      <button id="btn-site-toggle" class="site-toggle-btn" type="button">
-        <span id="site-toggle-text">Pausar en este sitio</span>
-      </button>
-
-      <button id="btn-element-picker" class="picker-btn" type="button" hidden>
-        <span>Ocultar elemento</span>
-      </button>
+      <div class="site-host-row">
+        <div id="site-hostname" class="site-host" title="">Cargando...</div>
+        <button id="btn-pause-options" class="pause-duration-link" type="button" hidden>
+          Pausa temporal
+        </button>
+      </div>
 
       <div id="pause-menu" class="pause-menu" hidden>
         <button class="pause-opt" data-mode="15m" type="button">15 min</button>
@@ -65,71 +67,110 @@
       </div>
     </section>
 
-    <!-- Compact 2-Metric Strip -->
-    <section class="metrics-strip" aria-label="Resumen de bloqueos">
-      <div class="metric-cell">
-        <span id="stat-page" class="metric-value">0</span>
-        <span class="metric-label">En esta página</span>
-      </div>
-      <div class="metric-divider" aria-hidden="true"></div>
-      <div class="metric-cell">
-        <span id="stat-total" class="metric-value">0</span>
-        <span class="metric-label">Total bloqueado</span>
+    <!-- Compact Active-Tab Impact Breakdown + On-Demand Domain Inspector -->
+    <section class="impact-card" aria-label="Impacto en la pestaña activa">
+      <button
+        id="btn-impact-toggle"
+        class="impact-summary-btn"
+        type="button"
+        aria-expanded="false"
+        aria-controls="domain-inspector"
+      >
+        <span class="impact-left">
+          <span class="impact-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+            </svg>
+          </span>
+          <span id="impact-summary" class="impact-summary-text">Sin bloqueos en esta página</span>
+        </span>
+        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+
+      <div id="domain-inspector" class="domain-inspector" hidden>
+        <ul id="domain-list" class="domain-list"></ul>
+        <div id="domain-empty" class="domain-empty">
+          No se han interceptado dominios de terceros en esta pestaña todavía.
+        </div>
       </div>
     </section>
 
-    <!-- Essential Protection Toggles -->
-    <section class="toggles-card" aria-label="Controles de protección">
+    <!-- Granular Protection Controls -->
+    <section class="toggles-card" aria-label="Controles rápidos">
       <div class="toggle-row">
         <div class="toggle-meta">
-          <div class="toggle-icon ads">
+          <span class="toggle-icon ads" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+              <rect x="3" y="5" width="18" height="14" rx="2.5"></rect>
               <line x1="7" y1="15" x2="17" y2="9"></line>
             </svg>
-          </div>
-          <div class="toggle-text">
-            <div class="toggle-title">Publicidad</div>
-            <div class="toggle-desc">Anuncios y ventanas emergentes</div>
-          </div>
+          </span>
+          <span class="toggle-title">Anuncios</span>
+          <span id="count-ads" class="toggle-count" hidden>0</span>
         </div>
-        <button id="toggle-ads" class="switch" type="button" role="switch" aria-checked="true" aria-label="Bloquear publicidad"></button>
+        <button id="toggle-ads" class="switch" type="button" role="switch" aria-checked="true" aria-label="Bloquear anuncios"></button>
       </div>
 
       <div class="toggle-row">
         <div class="toggle-meta">
-          <div class="toggle-icon malware">
+          <span class="toggle-icon trackers" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="8"></circle>
+              <circle cx="12" cy="12" r="2.5"></circle>
+              <line x1="12" y1="2" x2="12" y2="5"></line>
+            </svg>
+          </span>
+          <span class="toggle-title">Rastreadores</span>
+          <span id="count-trackers" class="toggle-count" hidden>0</span>
+        </div>
+        <button id="toggle-trackers" class="switch" type="button" role="switch" aria-checked="true" aria-label="Bloquear rastreadores"></button>
+      </div>
+
+      <div class="toggle-row">
+        <div class="toggle-meta">
+          <span class="toggle-icon malware" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-              <line x1="12" y1="8" x2="12" y2="12"></line>
-              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              <path d="m9.5 12 1.8 1.8 3.7-3.8"></path>
             </svg>
-          </div>
-          <div class="toggle-text">
-            <div class="toggle-title">Seguridad</div>
-            <div class="toggle-desc">Sitios peligrosos y estafas</div>
-          </div>
+          </span>
+          <span class="toggle-title">Escudo Malware</span>
+          <span id="malware-lock-badge" class="lock-badge" hidden>Siempre activo</span>
         </div>
-        <button id="toggle-malware" class="switch" type="button" role="switch" aria-checked="true" aria-label="Protección de seguridad"></button>
-      </div>
-
-      <div class="toggle-row">
-        <div class="toggle-meta">
-          <div class="toggle-icon trackers">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"></circle>
-              <circle cx="12" cy="12" r="3"></circle>
-              <line x1="12" y1="3" x2="12" y2="5"></line>
-            </svg>
-          </div>
-          <div class="toggle-text">
-            <div class="toggle-title">Privacidad</div>
-            <div class="toggle-desc">Rastreadores en línea</div>
-          </div>
-        </div>
-        <button id="toggle-trackers" class="switch" type="button" role="switch" aria-checked="true" aria-label="Protección de privacidad"></button>
+        <button id="toggle-malware" class="switch" type="button" role="switch" aria-checked="true" aria-label="Escudo contra malware y phishing"></button>
       </div>
     </section>
+
+    <!-- Bottom Quick Actions Dock -->
+    <footer class="footer-actions" aria-label="Accesos directos">
+      <button id="btn-element-picker" class="action-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 3l7 18 2.5-7.5L20 11 3 3z"></path>
+        </svg>
+        <span>Selector visual</span>
+      </button>
+
+      <button id="btn-repair-site" class="action-btn" type="button" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
+        </svg>
+        <span id="repair-label">Reparar página</span>
+      </button>
+
+      <button id="btn-options" class="action-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+        </svg>
+        <span>Configuración</span>
+      </button>
+    </footer>
+
+    <button id="btn-undo-zapper" class="undo-strip" type="button" hidden>
+      Deshacer último elemento oculto en este sitio
+    </button>
   </div>
 
   <script src="popup.js"></script>

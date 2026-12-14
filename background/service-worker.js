@@ -1,5 +1,5 @@
 /**
- * NullAD Lite — Background Service Worker (Manifest V3)
+ * CryptAD — Background Service Worker (Manifest V3)
  * Motor nativo declarativeNetRequest, pausa temporal con chrome.alarms,
  * limpiador de URLs, telemetría diferida y registro de escudos activos.
  */
@@ -26,11 +26,14 @@ const LIVE_TRACKERS_MAX = 500;
 const MAX_RECENT_ITEMS = 50;
 const FLUSH_DELAY_MS = 1500;
 const ALARM_PREFIX = "whitelist_expire_";
-const AUTO_UPDATE_ALARM = "nullad_auto_update_filters";
+const AUTO_UPDATE_ALARM = "cryptad_auto_update_filters";
 
 const FEATURE_FLAGS = [
   "cosmeticEnabled",
   "annoyancesEnabled",
+  "cookieAutoRejectEnabled",
+  "defuserEnabled",
+  "fingerprintGuardEnabled",
   "streamingShieldEnabled",
   "clipboardGuardEnabled",
   "fakeButtonGuardEnabled",
@@ -48,12 +51,16 @@ const DEFAULT_STATE = {
   },
   cosmeticEnabled: true,
   annoyancesEnabled: true,
+  cookieAutoRejectEnabled: true,
+  defuserEnabled: true,
+  fingerprintGuardEnabled: true,
   streamingShieldEnabled: true,
   clipboardGuardEnabled: true,
   fakeButtonGuardEnabled: true,
   phishingGuardEnabled: true,
   webrtcProtectionEnabled: false,
   whitelist: [], // Array<{ domain, mode: 'permanent'|'15m'|'1h'|'tab', expiresAt: number|null, tabId: number|null }>
+  siteRepairs: {}, // Record<string, { cosmeticOff: boolean, scriptletsOff: boolean, cookiesOff: boolean, updatedAt: number }>
   customBlocked: [],
   customCosmeticRules: {}, // Record<string, string[]>
   liveFiltersMeta: {
@@ -69,6 +76,7 @@ const DEFAULT_STATE = {
     malware: 0,
     trackers: 0,
     urlClean: 0,
+    cookies: 0,
     clickfix: 0,
     phishing: 0,
     streaming: 0,
@@ -78,7 +86,30 @@ const DEFAULT_STATE = {
   recentBlocked: []
 };
 
-const tabCounts = new Map();
+const RESOURCE_IMPACT_WEIGHTS = {
+  script: { bytes: 78 * 1024, ms: 48 },
+  media: { bytes: 420 * 1024, ms: 90 },
+  sub_frame: { bytes: 115 * 1024, ms: 65 },
+  image: { bytes: 46 * 1024, ms: 26 },
+  xmlhttprequest: { bytes: 18 * 1024, ms: 24 },
+  websocket: { bytes: 12 * 1024, ms: 18 },
+  stylesheet: { bytes: 28 * 1024, ms: 22 },
+  font: { bytes: 54 * 1024, ms: 30 },
+  main_frame: { bytes: 95 * 1024, ms: 60 },
+  ping: { bytes: 2 * 1024, ms: 8 },
+  other: { bytes: 16 * 1024, ms: 16 }
+};
+
+const EVENT_IMPACT_WEIGHTS = {
+  streaming: { bytes: 380 * 1024, ms: 85 },
+  popunder: { bytes: 90 * 1024, ms: 55 },
+  cookies: { bytes: 14 * 1024, ms: 15 },
+  urlClean: { bytes: 2 * 1024, ms: 5 },
+  clickfix: { bytes: 24 * 1024, ms: 20 },
+  phishing: { bytes: 80 * 1024, ms: 40 }
+};
+
+const tabMetrics = new Map();
 
 let pendingStats = {
   total: 0,
@@ -86,6 +117,7 @@ let pendingStats = {
   malware: 0,
   trackers: 0,
   urlClean: 0,
+  cookies: 0,
   clickfix: 0,
   phishing: 0,
   streaming: 0,
@@ -235,6 +267,120 @@ function normalizeWhitelist(rawList) {
   return result;
 }
 
+function normalizeSiteRepairs(rawMap) {
+  if (!rawMap || typeof rawMap !== "object" || Array.isArray(rawMap)) return {};
+  const result = {};
+  for (const [rawDomain, rawEntry] of Object.entries(rawMap)) {
+    const domain = normalizeDomain(rawDomain);
+    if (!domain || !rawEntry || typeof rawEntry !== "object") continue;
+    const cosmeticOff = Boolean(rawEntry.cosmeticOff);
+    const scriptletsOff = Boolean(rawEntry.scriptletsOff);
+    const cookiesOff = Boolean(rawEntry.cookiesOff);
+    if (!cosmeticOff && !scriptletsOff && !cookiesOff) continue;
+    result[domain] = {
+      cosmeticOff,
+      scriptletsOff,
+      cookiesOff,
+      updatedAt: typeof rawEntry.updatedAt === "number" ? rawEntry.updatedAt : Date.now()
+    };
+  }
+  return result;
+}
+
+function createEmptyTabMetrics() {
+  return {
+    total: 0,
+    ads: 0,
+    trackers: 0,
+    malware: 0,
+    urlClean: 0,
+    cookies: 0,
+    clickfix: 0,
+    phishing: 0,
+    streaming: 0,
+    popunder: 0,
+    custom: 0,
+    savedBytes: 0,
+    rawSavedMs: 0,
+    domains: new Map()
+  };
+}
+
+function recordTabEvent(tabId, category, domain, impact) {
+  if (typeof tabId !== "number" || tabId < 0) return;
+  let metrics = tabMetrics.get(tabId);
+  if (!metrics) {
+    metrics = createEmptyTabMetrics();
+    tabMetrics.set(tabId, metrics);
+  }
+  metrics.total += 1;
+  if (typeof metrics[category] === "number") {
+    metrics[category] += 1;
+  }
+  const bytes = impact?.bytes || 0;
+  const ms = impact?.ms || 0;
+  metrics.savedBytes += bytes;
+  metrics.rawSavedMs += ms;
+
+  if (domain) {
+    const existing = metrics.domains.get(domain);
+    if (existing) {
+      existing.count += 1;
+      existing.savedBytes += bytes;
+      existing.category = category;
+    } else if (metrics.domains.size < 120) {
+      metrics.domains.set(domain, {
+        domain,
+        category,
+        count: 1,
+        savedBytes: bytes
+      });
+    }
+  }
+}
+
+function serializeTabMetrics(metrics) {
+  if (!metrics) {
+    const empty = createEmptyTabMetrics();
+    return {
+      total: 0,
+      ads: 0,
+      trackers: 0,
+      malware: 0,
+      urlClean: 0,
+      cookies: 0,
+      clickfix: 0,
+      phishing: 0,
+      streaming: 0,
+      popunder: 0,
+      custom: 0,
+      savedBytes: 0,
+      savedMs: 0,
+      domains: []
+    };
+  }
+  const domains = Array.from(metrics.domains.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 40);
+
+  return {
+    total: metrics.total,
+    ads: metrics.ads,
+    trackers: metrics.trackers,
+    malware: metrics.malware,
+    urlClean: metrics.urlClean,
+    cookies: metrics.cookies,
+    clickfix: metrics.clickfix,
+    phishing: metrics.phishing,
+    streaming: metrics.streaming,
+    popunder: metrics.popunder,
+    custom: metrics.custom,
+    savedBytes: metrics.savedBytes,
+    savedMs: Math.round(metrics.rawSavedMs * 0.45),
+    domains
+  };
+}
+
 function normalizeCustomCosmeticMap(rawMap) {
   if (!rawMap || typeof rawMap !== "object" || Array.isArray(rawMap)) return {};
   const result = {};
@@ -271,6 +417,16 @@ async function getState() {
       typeof stored.cosmeticEnabled === "boolean" ? stored.cosmeticEnabled : DEFAULT_STATE.cosmeticEnabled,
     annoyancesEnabled:
       typeof stored.annoyancesEnabled === "boolean" ? stored.annoyancesEnabled : DEFAULT_STATE.annoyancesEnabled,
+    cookieAutoRejectEnabled:
+      typeof stored.cookieAutoRejectEnabled === "boolean"
+        ? stored.cookieAutoRejectEnabled
+        : DEFAULT_STATE.cookieAutoRejectEnabled,
+    defuserEnabled:
+      typeof stored.defuserEnabled === "boolean" ? stored.defuserEnabled : DEFAULT_STATE.defuserEnabled,
+    fingerprintGuardEnabled:
+      typeof stored.fingerprintGuardEnabled === "boolean"
+        ? stored.fingerprintGuardEnabled
+        : DEFAULT_STATE.fingerprintGuardEnabled,
     streamingShieldEnabled:
       typeof stored.streamingShieldEnabled === "boolean"
         ? stored.streamingShieldEnabled
@@ -292,6 +448,7 @@ async function getState() {
         ? stored.webrtcProtectionEnabled
         : DEFAULT_STATE.webrtcProtectionEnabled,
     whitelist: normalizeWhitelist(stored.whitelist),
+    siteRepairs: normalizeSiteRepairs(stored.siteRepairs),
     customBlocked: Array.isArray(stored.customBlocked) ? stored.customBlocked : [],
     customCosmeticRules: normalizeCustomCosmeticMap(stored.customCosmeticRules),
     liveFiltersMeta: {
@@ -317,7 +474,7 @@ async function ensureDefaults() {
   if (current.rulesets && current.rulesets.ruleset_url_cleaner === undefined) {
     patch.rulesets = { ...DEFAULT_STATE.rulesets, ...current.rulesets };
   }
-  if (current.stats && (current.stats.streaming === undefined || current.stats.popunder === undefined)) {
+  if (current.stats && (current.stats.streaming === undefined || current.stats.popunder === undefined || current.stats.cookies === undefined)) {
     patch.stats = { ...DEFAULT_STATE.stats, ...current.stats };
   }
   if (Object.keys(patch).length > 0) {
@@ -464,11 +621,11 @@ async function syncDNR(state) {
   });
 
   await chrome.action.setBadgeBackgroundColor({
-    color: state.enabled ? "#10B981" : "#64748B"
+    color: state.enabled ? "#6366F1" : "#64748B"
   });
 
   await chrome.action.setTitle({
-    title: state.enabled ? "NullAD Lite — Protección Activa" : "NullAD Lite — Protección Pausada"
+    title: state.enabled ? "CryptAD — Protección Activa" : "CryptAD — Protección Pausada"
   });
 }
 
@@ -494,7 +651,7 @@ async function syncWebRTCPrivacy(state) {
     return {
       ok: false,
       status,
-      reason: "Permiso 'privacy' no activo. Recarga NullAD Lite en chrome://extensions."
+      reason: "Permiso 'privacy' no activo. Recarga CryptAD en chrome://extensions."
     };
   }
   if (status.levelOfControl === "controlled_by_other_extensions") {
@@ -542,6 +699,7 @@ async function flushPendingStats() {
     malware: 0,
     trackers: 0,
     urlClean: 0,
+    cookies: 0,
     clickfix: 0,
     phishing: 0,
     streaming: 0,
@@ -557,6 +715,7 @@ async function flushPendingStats() {
     malware: state.stats.malware + delta.malware,
     trackers: state.stats.trackers + delta.trackers,
     urlClean: state.stats.urlClean + delta.urlClean,
+    cookies: (state.stats.cookies || 0) + (delta.cookies || 0),
     clickfix: state.stats.clickfix + delta.clickfix,
     phishing: (state.stats.phishing || 0) + (delta.phishing || 0),
     streaming: (state.stats.streaming || 0) + (delta.streaming || 0),
@@ -613,14 +772,20 @@ if (chrome.declarativeNetRequest.onRuleMatchedDebug) {
     if (!category) return;
 
     const tabId = info.request?.tabId ?? -1;
+    const domain = extractHostname(info.request?.url || "");
+    const reqType = info.request?.type || "other";
+    const impact =
+      category === "urlClean"
+        ? EVENT_IMPACT_WEIGHTS.urlClean
+        : RESOURCE_IMPACT_WEIGHTS[reqType] || RESOURCE_IMPACT_WEIGHTS.other;
+
     if (tabId >= 0) {
-      tabCounts.set(tabId, (tabCounts.get(tabId) || 0) + 1);
+      recordTabEvent(tabId, category, domain, impact);
     }
 
     pendingStats.total += 1;
     pendingStats[category] += 1;
 
-    const domain = extractHostname(info.request?.url || "");
     if (domain) {
       pendingRecent.unshift({
         domain,
@@ -653,7 +818,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
 // Limpieza de contadores y pausas "solo esta pestaña" al cerrar pestañas
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  tabCounts.delete(tabId);
+  tabMetrics.delete(tabId);
   const state = await getState();
   const nextWhitelist = state.whitelist.filter(
     (entry) => !(entry.mode === "tab" && entry.tabId === tabId)
@@ -667,7 +832,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === "loading") {
-    tabCounts.set(tabId, 0);
+    tabMetrics.set(tabId, createEmptyTabMetrics());
   }
 });
 
@@ -705,22 +870,42 @@ chrome.runtime.onStartup.addListener(() => {
   initializeExtension().catch(() => {});
 });
 
-async function getTabBlockCount(tabId) {
-  if (typeof tabId !== "number" || tabId < 0) return 0;
-  if (tabCounts.has(tabId)) {
-    return tabCounts.get(tabId);
+async function getTabSummary(tabId) {
+  if (typeof tabId !== "number" || tabId < 0) {
+    return serializeTabMetrics(null);
   }
+  if (tabMetrics.has(tabId)) {
+    return serializeTabMetrics(tabMetrics.get(tabId));
+  }
+  const metrics = createEmptyTabMetrics();
   try {
     const matched = await chrome.declarativeNetRequest.getMatchedRules({ tabId });
-    const count = (matched.rulesMatchedInfo || []).filter((item) => classifyRule(item.rule) !== null).length;
-    tabCounts.set(tabId, count);
-    return count;
+    for (const item of matched.rulesMatchedInfo || []) {
+      const category = classifyRule(item.rule);
+      if (!category) continue;
+      const impact =
+        category === "urlClean" ? EVENT_IMPACT_WEIGHTS.urlClean : RESOURCE_IMPACT_WEIGHTS.other;
+      metrics.total += 1;
+      if (typeof metrics[category] === "number") {
+        metrics[category] += 1;
+      }
+      metrics.savedBytes += impact.bytes;
+      metrics.rawSavedMs += impact.ms;
+    }
+    tabMetrics.set(tabId, metrics);
   } catch {
-    return 0;
+    // getMatchedRules puede no estar disponible sin permiso o en pestañas especiales
   }
+  return serializeTabMetrics(metrics);
 }
 
 const LIVE_FILTER_SOURCES = [
+  {
+    name: "URLHaus Abuse.ch",
+    url: "https://urlhaus.abuse.ch/downloads/hostfile/",
+    category: "malware",
+    plainDomains: true
+  },
   {
     name: "uBlock Quick Fixes",
     url: "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
@@ -1182,8 +1367,9 @@ async function handleMessage(msg, sender) {
         const synced = await syncWebRTCPrivacy(state);
         if (synced.status) webrtcStatus = synced.status;
       }
-      const tabCount = typeof msg.tabId === "number" ? await getTabBlockCount(msg.tabId) : 0;
-      return { ok: true, state, tabCount, webrtcStatus };
+      const tabSummary =
+        typeof msg.tabId === "number" ? await getTabSummary(msg.tabId) : serializeTabMetrics(null);
+      return { ok: true, state, tabCount: tabSummary.total, tabSummary, webrtcStatus };
     }
 
     case "SET_GLOBAL_ENABLED": {
@@ -1350,6 +1536,60 @@ async function handleMessage(msg, sender) {
       return { ok: true, state };
     }
 
+    case "SET_SITE_REPAIR": {
+      const domain = normalizeDomain(msg.domain);
+      if (!domain) return { ok: false, error: "Dominio no válido" };
+      const cosmeticOff = msg.cosmeticOff !== undefined ? Boolean(msg.cosmeticOff) : true;
+      const scriptletsOff = msg.scriptletsOff !== undefined ? Boolean(msg.scriptletsOff) : true;
+      const cookiesOff = msg.cookiesOff !== undefined ? Boolean(msg.cookiesOff) : false;
+
+      const state = await getState();
+      const nextRepairs = { ...state.siteRepairs };
+      if (!cosmeticOff && !scriptletsOff && !cookiesOff) {
+        delete nextRepairs[domain];
+      } else {
+        nextRepairs[domain] = {
+          cosmeticOff,
+          scriptletsOff,
+          cookiesOff,
+          updatedAt: Date.now()
+        };
+      }
+      await chrome.storage.local.set({ siteRepairs: nextRepairs });
+      state.siteRepairs = nextRepairs;
+      return { ok: true, state };
+    }
+
+    case "CLEAR_SITE_REPAIR": {
+      const domain = normalizeDomain(msg.domain);
+      if (!domain) return { ok: false, error: "Dominio no válido" };
+      const state = await getState();
+      const nextRepairs = { ...state.siteRepairs };
+      if (nextRepairs[domain]) {
+        delete nextRepairs[domain];
+        await chrome.storage.local.set({ siteRepairs: nextRepairs });
+      }
+      state.siteRepairs = nextRepairs;
+      return { ok: true, state };
+    }
+
+    case "UNDO_LAST_COSMETIC": {
+      const domain = normalizeDomain(msg.domain);
+      if (!domain) return { ok: false, error: "Dominio no válido" };
+      const state = await getState();
+      const map = { ...state.customCosmeticRules };
+      const list = Array.isArray(map[domain]) ? [...map[domain]] : [];
+      const removedSelector = list.shift() || null;
+      if (list.length > 0) {
+        map[domain] = list;
+      } else {
+        delete map[domain];
+      }
+      await chrome.storage.local.set({ customCosmeticRules: map });
+      state.customCosmeticRules = map;
+      return { ok: true, state, removedSelector };
+    }
+
     case "CLEAR_CUSTOM_COSMETIC_DOMAIN": {
       const domain = normalizeDomain(msg.domain);
       const state = await getState();
@@ -1363,14 +1603,14 @@ async function handleMessage(msg, sender) {
     }
 
     case "RECORD_SHIELD_EVENT": {
-      const allowedCategories = ["clickfix", "phishing", "streaming", "popunder"];
+      const allowedCategories = ["clickfix", "phishing", "streaming", "popunder", "cookies"];
       const category = allowedCategories.includes(msg.category) ? msg.category : null;
       if (!category) return { ok: false };
       const domain = normalizeDomain(msg.domain) || extractHostname(sender?.url || "") || "sitio-desconocido";
       const tabId = sender?.tab?.id ?? -1;
 
       if (tabId >= 0) {
-        tabCounts.set(tabId, (tabCounts.get(tabId) || 0) + 1);
+        recordTabEvent(tabId, category, domain, EVENT_IMPACT_WEIGHTS[category] || RESOURCE_IMPACT_WEIGHTS.other);
       }
 
       pendingStats.total += 1;
@@ -1395,6 +1635,7 @@ async function handleMessage(msg, sender) {
         malware: 0,
         trackers: 0,
         urlClean: 0,
+        cookies: 0,
         clickfix: 0,
         phishing: 0,
         streaming: 0,
@@ -1442,6 +1683,11 @@ async function handleMessage(msg, sender) {
           ? normalizeCustomCosmeticMap(payload.customCosmeticRules)
           : current.customCosmeticRules;
 
+      const nextSiteRepairs =
+        payload.siteRepairs && typeof payload.siteRepairs === "object"
+          ? normalizeSiteRepairs(payload.siteRepairs)
+          : current.siteRepairs;
+
       const updated = {
         enabled: typeof payload.enabled === "boolean" ? payload.enabled : current.enabled,
         rulesets: nextRulesets,
@@ -1451,6 +1697,16 @@ async function handleMessage(msg, sender) {
           typeof payload.annoyancesEnabled === "boolean"
             ? payload.annoyancesEnabled
             : current.annoyancesEnabled,
+        cookieAutoRejectEnabled:
+          typeof payload.cookieAutoRejectEnabled === "boolean"
+            ? payload.cookieAutoRejectEnabled
+            : current.cookieAutoRejectEnabled,
+        defuserEnabled:
+          typeof payload.defuserEnabled === "boolean" ? payload.defuserEnabled : current.defuserEnabled,
+        fingerprintGuardEnabled:
+          typeof payload.fingerprintGuardEnabled === "boolean"
+            ? payload.fingerprintGuardEnabled
+            : current.fingerprintGuardEnabled,
         streamingShieldEnabled:
           typeof payload.streamingShieldEnabled === "boolean"
             ? payload.streamingShieldEnabled
@@ -1472,6 +1728,7 @@ async function handleMessage(msg, sender) {
             ? payload.webrtcProtectionEnabled
             : current.webrtcProtectionEnabled,
         whitelist: nextWhitelist,
+        siteRepairs: nextSiteRepairs,
         customBlocked: nextCustomBlocked,
         customCosmeticRules: nextCustomCosmeticRules
       };

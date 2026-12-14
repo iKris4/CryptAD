@@ -1,7 +1,7 @@
-﻿<#
+<#
 .SYNOPSIS
 Valida la integridad estructural, reglas DNR, cosmetic-sites, referencias DOM/JS,
-mensajería y balance sintáctico de todos los archivos de NullAD Lite.
+mensajería y balance sintáctico de todos los archivos de CryptAD.
 #>
 
 $ErrorActionPreference = "Stop"
@@ -16,7 +16,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
-public static class NullADValidator {
+public static class CryptADValidator {
   private static readonly HashSet<string> ValidActionTypes = new HashSet<string>(StringComparer.Ordinal) {
     "block", "redirect", "allow", "upgradeScheme", "modifyHeaders", "allowAllRequests"
   };
@@ -194,13 +194,13 @@ public static class NullADValidator {
     }
 
     string[] senderFiles = new string[] {
-      "popup/popup.js", "options/options.js", "content/cosmetic.js", "content/shields.js"
+      "popup/popup.js", "options/options.js", "content/cosmetic.js", "content/shields.js", "content/cookie-rejector.js"
     };
     foreach (string rel in senderFiles) {
       string txt = File.ReadAllText(Path.Combine(rootDir, rel.Replace('/', Path.DirectorySeparatorChar)), Encoding.UTF8);
       foreach (Match m in Regex.Matches(txt, @"type\s*:\s*""([A-Z0-9_]+)""")) {
         string msgType = m.Groups[1].Value;
-        if (msgType == "START_ELEMENT_PICKER") continue;
+        if (msgType == "START_ELEMENT_PICKER" || msgType == "UNDO_ELEMENT_HIDE") continue;
         if (!swCases.Contains(msgType)) {
           errors.Add("Mensaje sin handler en service-worker.js (" + rel + "): " + msgType);
         }
@@ -218,6 +218,21 @@ public static class NullADValidator {
       }
     }
     Console.WriteLine("OK archivos JS verificados: " + jsFiles.Length);
+
+    // 7. Validar manifest.firefox.json si existe
+    string ffManifestPath = Path.Combine(rootDir, "manifest.firefox.json");
+    if (File.Exists(ffManifestPath)) {
+      try {
+        var ff = ser.DeserializeObject(File.ReadAllText(ffManifestPath, Encoding.UTF8)) as Dictionary<string, object>;
+        if (ff == null || !ff.ContainsKey("browser_specific_settings")) {
+          errors.Add("manifest.firefox.json debe incluir browser_specific_settings");
+        } else {
+          Console.WriteLine("OK manifest.firefox.json valido");
+        }
+      } catch (Exception ffEx) {
+        errors.Add("manifest.firefox.json JSON invalido: " + ffEx.Message);
+      }
+    }
 
     return errors;
   }
@@ -310,7 +325,7 @@ public static class NullADValidator {
 '@
 
 Add-Type -TypeDefinition $CSharpValidator -ReferencedAssemblies @("System.Web.Extensions")
-$errors = [NullADValidator]::ValidateAll($RootDir)
+$errors = [CryptADValidator]::ValidateAll($RootDir)
 
 if ($errors.Count -gt 0) {
   Write-Host "`nVALIDATION FAILED ($($errors.Count) errors):" -ForegroundColor Red

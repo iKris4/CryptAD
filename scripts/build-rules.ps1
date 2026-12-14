@@ -59,7 +59,7 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 
-public static class NullADCompiler {
+public static class CryptADCompiler {
   private static readonly Regex HostnameRx = new Regex(
     @"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$",
     RegexOptions.Compiled);
@@ -485,7 +485,7 @@ public static class NullADCompiler {
 }
 '@
 
-if (-not ("NullADCompiler" -as [type])) {
+if (-not ("CryptADCompiler" -as [type])) {
   Add-Type -TypeDefinition $CSharpSource -Language CSharp
 }
 
@@ -510,7 +510,7 @@ function Download-FilterList {
   param([string]$Name, [string]$Url)
   Write-Host "Descargando $Name..."
   $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 40 -Headers @{
-    "User-Agent" = "NullAD-RuleCompiler/2.0"
+    "User-Agent" = "CryptAD-RuleCompiler/2.0"
   }
   return $resp.Content
 }
@@ -550,7 +550,7 @@ $adDownloaded = New-Object System.Collections.Generic.List[object]
 foreach ($src in $AdListSources) {
   $content = Download-FilterList -Name $src.Name -Url $src.Url
   $lines = [string[]]($content -split "\r?\n")
-  [NullADCompiler]::CollectExceptions($lines, $exceptionDomains)
+  [CryptADCompiler]::CollectExceptions($lines, $exceptionDomains)
   $adDownloaded.Add([pscustomobject]@{ Source = $src; Lines = $lines })
 }
 
@@ -559,7 +559,7 @@ foreach ($src in $MalwareListSources) {
   $content = Download-FilterList -Name $src.Name -Url $src.Url
   $lines = [string[]]($content -split "\r?\n")
   if (-not $src.PlainDomains) {
-    [NullADCompiler]::CollectExceptions($lines, $exceptionDomains)
+    [CryptADCompiler]::CollectExceptions($lines, $exceptionDomains)
   }
   $malwareDownloaded.Add([pscustomobject]@{ Source = $src; Lines = $lines })
 }
@@ -568,7 +568,7 @@ $trackerDownloaded = New-Object System.Collections.Generic.List[object]
 foreach ($src in $TrackerListSources) {
   $content = Download-FilterList -Name $src.Name -Url $src.Url
   $lines = [string[]]($content -split "\r?\n")
-  [NullADCompiler]::CollectExceptions($lines, $exceptionDomains)
+  [CryptADCompiler]::CollectExceptions($lines, $exceptionDomains)
   $trackerDownloaded.Add([pscustomobject]@{ Source = $src; Lines = $lines })
 }
 
@@ -581,9 +581,9 @@ foreach ($r in $customMalware) {
   [void]$seenMalwareKeys.Add("$($r.condition.urlFilter)|custom")
 }
 
-$compiledMalware = New-Object 'System.Collections.Generic.List[NullADCompiler+CompiledRule]'
+$compiledMalware = New-Object 'System.Collections.Generic.List[CryptADCompiler+CompiledRule]'
 foreach ($item in $malwareDownloaded) {
-  [NullADCompiler]::ParseNetworkLines(
+  [CryptADCompiler]::ParseNetworkLines(
     $item.Lines, $seenMalwareDomains, $seenMalwareKeys, $null,
     $exceptionDomains, $SafetyAllowlist, $compiledMalware,
     $MaxMalwareRules, $customMalware.Count,
@@ -601,9 +601,9 @@ foreach ($r in $customAds) {
   [void]$seenAdsKeys.Add("$($r.condition.urlFilter)|custom")
 }
 
-$compiledAds = New-Object 'System.Collections.Generic.List[NullADCompiler+CompiledRule]'
+$compiledAds = New-Object 'System.Collections.Generic.List[CryptADCompiler+CompiledRule]'
 foreach ($item in $adDownloaded) {
-  [NullADCompiler]::ParseNetworkLines(
+  [CryptADCompiler]::ParseNetworkLines(
     $item.Lines, $seenAdsDomains, $seenAdsKeys, $seenMalwareDomains,
     $exceptionDomains, $SafetyAllowlist, $compiledAds,
     $MaxAdsRules, $customAds.Count,
@@ -624,9 +624,9 @@ foreach ($r in $customTrackers) {
   [void]$seenTrackerKeys.Add("$($r.condition.urlFilter)|custom")
 }
 
-$compiledTrackers = New-Object 'System.Collections.Generic.List[NullADCompiler+CompiledRule]'
+$compiledTrackers = New-Object 'System.Collections.Generic.List[CryptADCompiler+CompiledRule]'
 foreach ($item in $trackerDownloaded) {
-  [NullADCompiler]::ParseNetworkLines(
+  [CryptADCompiler]::ParseNetworkLines(
     $item.Lines, $seenTrackerDomains, $seenTrackerKeys, $adsAndMalwareDomains,
     $exceptionDomains, $SafetyAllowlist, $compiledTrackers,
     $MaxTrackerRules, $customTrackers.Count,
@@ -695,7 +695,7 @@ $cosmeticMap["youtube.com"] = $ytList
 
 foreach ($item in $adDownloaded) {
   if ($item.Source.ExtractCosmetic) {
-    [NullADCompiler]::ExtractCosmeticSiteRules($item.Lines, $cosmeticMap, $SafetyAllowlist, $MaxCosmeticDomains, $MaxSelectorsPerDomain)
+    [CryptADCompiler]::ExtractCosmeticSiteRules($item.Lines, $cosmeticMap, $SafetyAllowlist, $MaxCosmeticDomains, $MaxSelectorsPerDomain)
   }
 }
 
@@ -704,10 +704,10 @@ $customAdsJson = Serialize-CustomRules $customAds
 $customMalwareJson = Serialize-CustomRules $customMalware
 $customTrackersJson = Serialize-CustomRules $customTrackers
 
-$totalAds = [NullADCompiler]::WriteRuleset($OutAdsPath, $customAdsJson, $compiledAds, ($customAds.Count + 1))
-$totalMalware = [NullADCompiler]::WriteRuleset($OutMalwarePath, $customMalwareJson, $compiledMalware, ($customMalware.Count + 1))
-$totalTrackers = [NullADCompiler]::WriteRuleset($OutTrackersPath, $customTrackersJson, $compiledTrackers, ($customTrackers.Count + 1))
-$totalCosmeticDomains = [NullADCompiler]::WriteCosmeticMap($OutCosmeticPath, $cosmeticMap)
+$totalAds = [CryptADCompiler]::WriteRuleset($OutAdsPath, $customAdsJson, $compiledAds, ($customAds.Count + 1))
+$totalMalware = [CryptADCompiler]::WriteRuleset($OutMalwarePath, $customMalwareJson, $compiledMalware, ($customMalware.Count + 1))
+$totalTrackers = [CryptADCompiler]::WriteRuleset($OutTrackersPath, $customTrackersJson, $compiledTrackers, ($customTrackers.Count + 1))
+$totalCosmeticDomains = [CryptADCompiler]::WriteCosmeticMap($OutCosmeticPath, $cosmeticMap)
 
 $adsSizeKB = [math]::Round((Get-Item $OutAdsPath).Length / 1KB, 1)
 $malwareSizeKB = [math]::Round((Get-Item $OutMalwarePath).Length / 1KB, 1)

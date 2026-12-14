@@ -53,7 +53,11 @@
               "s_cid",
               "wickedid",
               "rb_clickid",
-              "irclickid"
+              "irclickid",
+              "_gl",
+              "fb_action_ids",
+              "fb_action_types",
+              "gclsrc"
             ]
           }
         }

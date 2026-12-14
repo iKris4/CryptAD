@@ -1,5 +1,5 @@
 /**
- * NullAD Lite — Options Dashboard Controller
+ * CryptAD — Options Dashboard Controller
  */
 
 (() => {
@@ -41,6 +41,9 @@
   const optToggleCosmetic = document.getElementById("opt-toggle-cosmetic");
   const optToggleStreaming = document.getElementById("opt-toggle-streaming");
   const optToggleAnnoyances = document.getElementById("opt-toggle-annoyances");
+  const optToggleCookies = document.getElementById("opt-toggle-cookies");
+  const optToggleDefuser = document.getElementById("opt-toggle-defuser");
+  const optToggleFingerprint = document.getElementById("opt-toggle-fingerprint");
   const optTogglePhishing = document.getElementById("opt-toggle-phishing");
   const optToggleWebRTC = document.getElementById("opt-toggle-webrtc");
   const webrtcStatusPill = document.getElementById("webrtc-status-pill");
@@ -53,6 +56,8 @@
   const whitelistFeedback = document.getElementById("whitelist-feedback");
   const whitelistList = document.getElementById("whitelist-list");
   const whitelistEmpty = document.getElementById("whitelist-empty");
+  const repairList = document.getElementById("repair-list");
+  const repairEmpty = document.getElementById("repair-empty");
 
   const customForm = document.getElementById("custom-form");
   const customInput = document.getElementById("custom-input");
@@ -79,6 +84,7 @@
     phishing: "Suplantación",
     trackers: "Rastreadores",
     urlClean: "URL limpiada",
+    cookies: "Cookies rechazadas",
     custom: "Personalizado"
   };
 
@@ -193,6 +199,53 @@
       li.appendChild(left);
       li.appendChild(btn);
       whitelistList.appendChild(li);
+    }
+  }
+
+  function renderRepairList(siteRepairs) {
+    repairList.innerHTML = "";
+    const entries = siteRepairs && typeof siteRepairs === "object" ? Object.entries(siteRepairs) : [];
+    if (entries.length === 0) {
+      repairEmpty.style.display = "block";
+      return;
+    }
+    repairEmpty.style.display = "none";
+
+    for (const [domain, cfg] of entries) {
+      const li = document.createElement("li");
+      li.className = "domain-item";
+
+      const left = document.createElement("div");
+      left.className = "domain-left";
+
+      const span = document.createElement("span");
+      span.className = "domain-name";
+      span.textContent = domain;
+
+      const flags = [];
+      if (cfg.cosmeticOff) flags.push("Cosmética OFF");
+      if (cfg.scriptletsOff) flags.push("Scriptlets OFF");
+      if (cfg.cookiesOff) flags.push("Cookies OFF");
+
+      const badge = document.createElement("span");
+      badge.className = "domain-badge temp";
+      badge.textContent = flags.join(" · ") || "Reparación";
+
+      left.appendChild(span);
+      left.appendChild(badge);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-remove";
+      btn.textContent = "Restaurar";
+      btn.addEventListener("click", async () => {
+        const res = await sendMessage({ type: "CLEAR_SITE_REPAIR", domain });
+        if (res.ok) render(res.state);
+      });
+
+      li.appendChild(left);
+      li.appendChild(btn);
+      repairList.appendChild(li);
     }
   }
 
@@ -392,6 +445,9 @@
     setSwitchState(optToggleCosmetic, state.cosmeticEnabled, !state.enabled);
     setSwitchState(optToggleStreaming, state.streamingShieldEnabled, !state.enabled);
     setSwitchState(optToggleAnnoyances, state.annoyancesEnabled, !state.enabled);
+    setSwitchState(optToggleCookies, state.cookieAutoRejectEnabled, !state.enabled);
+    setSwitchState(optToggleDefuser, state.defuserEnabled, !state.enabled);
+    setSwitchState(optToggleFingerprint, state.fingerprintGuardEnabled, !state.enabled);
     setSwitchState(optTogglePhishing, state.phishingGuardEnabled, !state.enabled);
     setSwitchState(optToggleWebRTC, state.webrtcProtectionEnabled, !state.enabled);
     renderWebRTCStatus(state, webrtcStatus);
@@ -412,6 +468,7 @@
     }
 
     renderWhitelist(state.whitelist);
+    renderRepairList(state.siteRepairs);
     renderCustomList(state.customBlocked);
     renderCustomCosmeticList(state.customCosmeticRules);
   }
@@ -503,6 +560,9 @@
   bindFeatureToggle(optToggleCosmetic, "cosmeticEnabled");
   bindFeatureToggle(optToggleStreaming, "streamingShieldEnabled");
   bindFeatureToggle(optToggleAnnoyances, "annoyancesEnabled");
+  bindFeatureToggle(optToggleCookies, "cookieAutoRejectEnabled");
+  bindFeatureToggle(optToggleDefuser, "defuserEnabled");
+  bindFeatureToggle(optToggleFingerprint, "fingerprintGuardEnabled");
   bindFeatureToggle(optTogglePhishing, "phishingGuardEnabled");
   bindFeatureToggle(optToggleWebRTC, "webrtcProtectionEnabled");
 
@@ -570,19 +630,23 @@
   btnExport.addEventListener("click", () => {
     if (!currentState) return;
     const exportPayload = {
-      app: "NullAD Lite",
-      version: "1.2.0",
+      app: "CryptAD",
+      version: "2.0.0",
       exportedAt: new Date().toISOString(),
       enabled: currentState.enabled,
       rulesets: currentState.rulesets,
       cosmeticEnabled: currentState.cosmeticEnabled,
       annoyancesEnabled: currentState.annoyancesEnabled,
+      cookieAutoRejectEnabled: currentState.cookieAutoRejectEnabled,
+      defuserEnabled: currentState.defuserEnabled,
+      fingerprintGuardEnabled: currentState.fingerprintGuardEnabled,
       streamingShieldEnabled: currentState.streamingShieldEnabled,
       clipboardGuardEnabled: currentState.clipboardGuardEnabled,
       fakeButtonGuardEnabled: currentState.fakeButtonGuardEnabled,
       phishingGuardEnabled: currentState.phishingGuardEnabled,
       webrtcProtectionEnabled: currentState.webrtcProtectionEnabled,
       whitelist: currentState.whitelist,
+      siteRepairs: currentState.siteRepairs,
       customBlocked: currentState.customBlocked,
       customCosmeticRules: currentState.customCosmeticRules
     };
@@ -590,7 +654,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "nullad-config.json";
+    a.download = "cryptad-config.json";
     a.click();
     URL.revokeObjectURL(url);
     showFeedback(backupFeedback, "Configuración exportada correctamente.");

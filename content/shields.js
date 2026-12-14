@@ -1,5 +1,5 @@
 /**
- * NullAD Lite — Escudos Activos en Página (ISOLATED world)
+ * CryptAD — Escudos Activos en Página (ISOLATED world)
  * 1. Puente de configuración y alertas visuales para Anti-ClickFix (Shadow DOM).
  * 2. Detector heurístico bajo demanda (solo en hover) de botones de descarga falsos y capas invisibles.
  */
@@ -10,9 +10,25 @@
     clipboardGuard: true,
     fakeButtonGuard: true,
     phishingGuard: true,
-    streamingShield: true
+    streamingShield: true,
+    popunderGuard: true,
+    defuser: true,
+    fingerprintGuard: true
   };
   let currentTabId = null;
+
+  function getRepairEntry(hostname, siteRepairs) {
+    if (!hostname || !siteRepairs || typeof siteRepairs !== "object") return null;
+    const normalized = hostname.replace(/^www\./, "").toLowerCase();
+    const parts = normalized.split(".").filter(Boolean);
+    for (let i = 0; i <= parts.length - 2; i++) {
+      const candidate = parts.slice(i).join(".");
+      if (siteRepairs[candidate] && typeof siteRepairs[candidate] === "object") {
+        return siteRepairs[candidate];
+      }
+    }
+    return null;
+  }
 
   const TRUSTED_DOWNLOAD_HOSTS = new Set([
     "github.com",
@@ -77,25 +93,40 @@
         "fakeButtonGuardEnabled",
         "phishingGuardEnabled",
         "streamingShieldEnabled",
-        "whitelist"
+        "defuserEnabled",
+        "fingerprintGuardEnabled",
+        "whitelist",
+        "siteRepairs"
       ],
       (data) => {
         const paused = isDomainWhitelisted(location.hostname, data.whitelist, currentTabId);
+        const repair = getRepairEntry(location.hostname, data.siteRepairs);
+        const scriptletsPaused = Boolean(repair && repair.scriptletsOff);
         const active = data.enabled !== false && !paused;
+
+        // En Modo Reparación, los escudos de seguridad (phishing, clickfix, botones falsos) permanecen activos.
+        const securityActive = data.enabled !== false && (!paused || Boolean(repair));
+
         shieldsConfig = {
           enabled: active,
-          clipboardGuard: active && data.clipboardGuardEnabled !== false,
-          fakeButtonGuard: active && data.fakeButtonGuardEnabled !== false,
-          phishingGuard: active && data.phishingGuardEnabled !== false,
-          streamingShield: active && data.streamingShieldEnabled !== false
+          clipboardGuard: securityActive && data.clipboardGuardEnabled !== false,
+          fakeButtonGuard: securityActive && data.fakeButtonGuardEnabled !== false,
+          phishingGuard: securityActive && data.phishingGuardEnabled !== false,
+          streamingShield: active && !scriptletsPaused && data.streamingShieldEnabled !== false,
+          popunderGuard: active && !scriptletsPaused,
+          defuser: active && !scriptletsPaused && data.defuserEnabled !== false,
+          fingerprintGuard: active && !scriptletsPaused && data.fingerprintGuardEnabled !== false
         };
 
         window.dispatchEvent(
-          new CustomEvent("nullad-config", {
+          new CustomEvent("cryptad-config", {
             detail: {
               enabled: active,
               clipboardGuard: shieldsConfig.clipboardGuard,
-              streamingShield: shieldsConfig.streamingShield
+              streamingShield: shieldsConfig.streamingShield,
+              popunderGuard: shieldsConfig.popunderGuard,
+              defuser: shieldsConfig.defuser,
+              fingerprintGuard: shieldsConfig.fingerprintGuard
             }
           })
         );
@@ -111,8 +142,6 @@
       }
     );
   }
-
-  syncConfigFromStorage();
 
   chrome.runtime.sendMessage({ type: "GET_TAB_ID" }, (res) => {
     if (chrome.runtime.lastError) return;
@@ -130,17 +159,12 @@
       changes.fakeButtonGuardEnabled ||
       changes.phishingGuardEnabled ||
       changes.streamingShieldEnabled ||
-      changes.whitelist
+      changes.defuserEnabled ||
+      changes.fingerprintGuardEnabled ||
+      changes.whitelist ||
+      changes.siteRepairs
     ) {
       syncConfigFromStorage();
-
-  chrome.runtime.sendMessage({ type: "GET_TAB_ID" }, (res) => {
-    if (chrome.runtime.lastError) return;
-    if (res && res.ok && typeof res.tabId === "number") {
-      currentTabId = res.tabId;
-      syncConfigFromStorage();
-    }
-  });
     }
   });
 
@@ -156,7 +180,7 @@
     if (toastTimer) clearTimeout(toastTimer);
 
     toastHost = document.createElement("div");
-    toastHost.id = "nullad-toast-host";
+    toastHost.id = "cryptad-toast-host";
     toastHost.style.cssText =
       "position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;font-family:Inter,system-ui,sans-serif;";
 
@@ -232,7 +256,7 @@
         }
       </style>
       <div class="box" role="alert">
-        <div class="head"><span class="dot"></span>NullAD Lite bloqueó un intento de ClickFix</div>
+        <div class="head"><span class="dot"></span>CryptAD bloqueó un intento de ClickFix</div>
         <div class="desc">Esta página intentó copiar silenciosamente un comando ejecutable a tu portapapeles:</div>
         <div class="code" id="preview"></div>
         <div class="actions">
@@ -249,7 +273,7 @@
     });
     shadow.getElementById("allow").addEventListener("click", () => {
       window.dispatchEvent(
-        new CustomEvent("nullad-clipboard-allow-once", {
+        new CustomEvent("cryptad-clipboard-allow-once", {
           detail: { text: fullText }
         })
       );
@@ -264,7 +288,7 @@
     }, 12000);
   }
 
-  window.addEventListener("nullad-clipboard-blocked", (e) => {
+  window.addEventListener("cryptad-clipboard-blocked", (e) => {
     const preview = e.detail?.preview || "";
     const fullText = e.detail?.fullText || "";
     showClickFixToast(preview, fullText);
@@ -275,7 +299,7 @@
     });
   });
 
-  window.addEventListener("nullad-streaming-blocked", (e) => {
+  window.addEventListener("cryptad-streaming-blocked", (e) => {
     chrome.runtime.sendMessage({
       type: "RECORD_SHIELD_EVENT",
       category: "streaming",
@@ -283,7 +307,7 @@
     });
   });
 
-  window.addEventListener("nullad-popunder-blocked", (e) => {
+  window.addEventListener("cryptad-popunder-blocked", (e) => {
     chrome.runtime.sendMessage({
       type: "RECORD_SHIELD_EVENT",
       category: "popunder",
@@ -304,7 +328,7 @@
   function ensureTooltip() {
     if (tooltipHost && document.documentElement.contains(tooltipHost)) return;
     tooltipHost = document.createElement("div");
-    tooltipHost.id = "nullad-hover-tip";
+    tooltipHost.id = "cryptad-hover-tip";
     tooltipHost.style.cssText =
       "position:fixed;top:0;left:0;z-index:2147483646;pointer-events:none;display:none;";
     const shadow = tooltipHost.attachShadow({ mode: "closed" });
@@ -392,7 +416,7 @@
       if (isLarge && isClickable && isTransparent) {
         return {
           el: target,
-          reason: "⚠ NullAD Lite: Capa invisible detectada (posible anuncio oculto)"
+          reason: "⚠ CryptAD: Capa invisible detectada (posible anuncio oculto)"
         };
       }
     }
@@ -530,6 +554,123 @@
 
   let phishingBannerHost = null;
   let phishingChecked = false;
+  let phishingFindingCache = null;
+
+  // Decodificador Punycode RFC 3492 + detección local de homográficos IDN
+  const CONFUSABLE_CHAR_MAP = {
+    // Cirílico
+    "\u0430": "a", "\u0435": "e", "\u0456": "i", "\u043E": "o", "\u0440": "p",
+    "\u0441": "c", "\u0443": "y", "\u0445": "x", "\u0455": "s", "\u0458": "j",
+    "\u04CF": "l", "\u0501": "d", "\u051B": "q", "\u051D": "w", "\u0433": "r",
+    "\u043A": "k", "\u043D": "h", "\u043C": "m", "\u0442": "t", "\u0432": "b",
+    // Griego
+    "\u03B1": "a", "\u03B2": "b", "\u03B5": "e", "\u03B9": "i", "\u03BA": "k",
+    "\u03BC": "m", "\u03BD": "v", "\u03BF": "o", "\u03C1": "p", "\u03C2": "c",
+    "\u03C4": "t", "\u03C5": "u", "\u03C7": "x", "\u03B7": "n",
+    // Latino extendido / acentos comunes en homográficos
+    "\u00E0": "a", "\u00E1": "a", "\u00E2": "a", "\u00E3": "a", "\u00E4": "a", "\u00E5": "a", "\u0105": "a",
+    "\u00E8": "e", "\u00E9": "e", "\u00EA": "e", "\u00EB": "e", "\u0117": "e", "\u0119": "e",
+    "\u00EC": "i", "\u00ED": "i", "\u00EE": "i", "\u00EF": "i", "\u0131": "i",
+    "\u00F2": "o", "\u00F3": "o", "\u00F4": "o", "\u00F5": "o", "\u00F6": "o", "\u00F8": "o",
+    "\u00F9": "u", "\u00FA": "u", "\u00FB": "u", "\u00FC": "u",
+    "\u00F1": "n", "\u00E7": "c", "\u015B": "s", "\u017A": "z", "\u017C": "z", "\u0142": "l"
+  };
+
+  function decodePunycodeLabel(label) {
+    if (!label || !label.startsWith("xn--")) return label;
+    const input = label.slice(4);
+    const base = 36;
+    const tMin = 1;
+    const tMax = 26;
+    const skew = 38;
+    const damp = 700;
+    const initialBias = 72;
+    const initialN = 128;
+
+    let n = initialN;
+    let i = 0;
+    let bias = initialBias;
+    const output = [];
+
+    const delimIdx = input.lastIndexOf("-");
+    const basicEnd = delimIdx > 0 ? delimIdx : 0;
+    for (let j = 0; j < basicEnd; j++) {
+      output.push(input.charCodeAt(j));
+    }
+
+    let idx = delimIdx > 0 ? delimIdx + 1 : 0;
+    const adapt = (delta, numPoints, firstTime) => {
+      let d = firstTime ? Math.floor(delta / damp) : delta >> 1;
+      d += Math.floor(d / numPoints);
+      let k = 0;
+      while (d > ((base - tMin) * tMax) >> 1) {
+        d = Math.floor(d / (base - tMin));
+        k += base;
+      }
+      return k + Math.floor(((base - tMin + 1) * d) / (d + skew));
+    };
+
+    while (idx < input.length) {
+      const oldi = i;
+      let w = 1;
+      for (let k = base; ; k += base) {
+        if (idx >= input.length) return label;
+        const cp = input.charCodeAt(idx++);
+        let digit = -1;
+        if (cp >= 48 && cp <= 57) digit = cp - 22;
+        else if (cp >= 65 && cp <= 90) digit = cp - 65;
+        else if (cp >= 97 && cp <= 122) digit = cp - 97;
+        else return label;
+
+        i += digit * w;
+        const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+        if (digit < t) break;
+        w *= base - t;
+      }
+      const outLen = output.length + 1;
+      bias = adapt(i - oldi, outLen, oldi === 0);
+      n += Math.floor(i / outLen);
+      i %= outLen;
+      if (n > 0x10ffff) return label;
+      output.splice(i, 0, n);
+      i++;
+    }
+
+    try {
+      return String.fromCodePoint(...output);
+    } catch {
+      return label;
+    }
+  }
+
+  function decodeIdnHostname(hostname) {
+    return String(hostname || "")
+      .split(".")
+      .map((part) => (part.startsWith("xn--") ? decodePunycodeLabel(part) : part))
+      .join(".");
+  }
+
+  function hasSuspiciousNonLatinScript(decodedLabel) {
+    let hasLatin = false;
+    let hasCyrillicOrGreek = false;
+    for (const ch of decodedLabel) {
+      const code = ch.codePointAt(0) || 0;
+      if ((code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A)) {
+        hasLatin = true;
+      } else if ((code >= 0x0400 && code <= 0x052F) || (code >= 0x0370 && code <= 0x03FF)) {
+        hasCyrillicOrGreek = true;
+      }
+    }
+    return hasCyrillicOrGreek && hasLatin;
+  }
+
+  function toConfusableSkeleton(str) {
+    let out = "";
+    for (const ch of String(str || "").toLowerCase()) {
+      out += CONFUSABLE_CHAR_MAP[ch] || ch;
+    }
+    return out;
+  }
 
   function normalizeLookalikes(str, oneAsI = false) {
     return String(str || "")
@@ -600,25 +741,47 @@
       }
     }
 
-    const sld = parts[sldIndex] || "";
-    const tld = parts[parts.length - 1] || "";
-    const subParts = parts.slice(0, sldIndex);
+    const rawSld = parts[sldIndex] || "";
+    const isPunycodeHost = parts.some((p) => p.startsWith("xn--"));
+    const decodedHost = isPunycodeHost ? decodeIdnHostname(hostname) : hostname;
+    const decodedParts = decodedHost.split(".").filter(Boolean);
+    const decodedSld = decodedParts[sldIndex] || rawSld;
+    const skeletonSld = toConfusableSkeleton(decodedSld);
 
-    const sldNormL = normalizeLookalikes(sld, false).replace(/-/g, "");
-    const sldNormI = normalizeLookalikes(sld, true).replace(/-/g, "");
+    const tld = parts[parts.length - 1] || "";
+    const subParts = decodedParts.slice(0, sldIndex);
+
+    const sldNormL = normalizeLookalikes(skeletonSld, false).replace(/-/g, "");
+    const sldNormI = normalizeLookalikes(skeletonSld, true).replace(/-/g, "");
     const hasLureInSld = LURE_WORDS.some((w) => sldNormL.includes(w) || sldNormI.includes(w));
-    const isSuspiciousBase = hasLureInSld || HIGH_RISK_TLDS.has(tld) || sld.includes("-");
+    const isSuspiciousBase = hasLureInSld || HIGH_RISK_TLDS.has(tld) || rawSld.includes("-");
+
+    if (isPunycodeHost && hasSuspiciousNonLatinScript(decodedSld)) {
+      const matchedBrand =
+        PROTECTED_BRANDS.find((b) =>
+          b.targets.some((t) => sldNormL.includes(t) || sldNormI.includes(t) || levenshtein(sldNormL, t) <= 1)
+        ) || { label: "marca protegida", officialDomains: [decodedHost] };
+      return {
+        brand: matchedBrand,
+        isHomograph: true,
+        decodedHost,
+        reason: `Ataque homográfico (Punycode/IDN con mezcla de alfabetos: "${decodedHost}")`
+      };
+    }
 
     for (const brand of PROTECTED_BRANDS) {
       // 1. Suplantación en subdominio (ej: paypal.verify-login.xyz)
       if (brand.token.length >= 5 && subParts.length > 0) {
         for (const sub of subParts) {
-          const subL = normalizeLookalikes(sub, false).replace(/-/g, "");
-          const subI = normalizeLookalikes(sub, true).replace(/-/g, "");
+          const subSkel = toConfusableSkeleton(sub);
+          const subL = normalizeLookalikes(subSkel, false).replace(/-/g, "");
+          const subI = normalizeLookalikes(subSkel, true).replace(/-/g, "");
           const hasLureInSub = LURE_WORDS.some((w) => subL.includes(w) || subI.includes(w));
           if ((subL.includes(brand.token) || subI.includes(brand.token)) && (isSuspiciousBase || hasLureInSub)) {
             return {
               brand,
+              isHomograph: isPunycodeHost,
+              decodedHost: isPunycodeHost ? decodedHost : null,
               reason: `Usa "${brand.label}" en el subdominio de un dominio ajeno`
             };
           }
@@ -630,22 +793,28 @@
         if (sldNormL.includes(brand.token) || sldNormI.includes(brand.token)) {
           return {
             brand,
+            isHomograph: isPunycodeHost,
+            decodedHost: isPunycodeHost ? decodedHost : null,
             reason: `Combina "${brand.label}" con términos típicos de phishing`
           };
         }
       }
 
-      // 3. Typosquatting / caracteres similares (ej: paypa1.com, steamcornmunity.com)
+      // 3. Typosquatting o homográfico Unicode/Punycode (ej: paypa1.com, xn--pple-43d.com)
       for (const target of brand.targets) {
         if (sldNormL === target || sldNormI === target) {
           return {
             brand,
-            reason: `Imita visualmente el dominio oficial de ${brand.label}`
+            isHomograph: isPunycodeHost,
+            decodedHost: isPunycodeHost ? decodedHost : null,
+            reason: isPunycodeHost
+              ? `Ataque homográfico Punycode ("${decodedHost}") que imita a ${brand.label}`
+              : `Imita visualmente el dominio oficial de ${brand.label}`
           };
         }
 
-        if (target.length >= 6) {
-          const maxDist = target.length >= 8 ? 2 : 1;
+        if (target.length >= 6 || (isPunycodeHost && target.length >= 4)) {
+          const maxDist = isPunycodeHost ? 1 : target.length >= 8 ? 2 : 1;
           if (Math.abs(sldNormL.length - target.length) <= maxDist) {
             const dist = Math.min(
               levenshtein(sldNormL, target),
@@ -654,7 +823,11 @@
             if (dist <= maxDist) {
               return {
                 brand,
-                reason: `Dominio casi idéntico al sitio oficial de ${brand.label}`
+                isHomograph: isPunycodeHost,
+                decodedHost: isPunycodeHost ? decodedHost : null,
+                reason: isPunycodeHost
+                  ? `Ataque homográfico Punycode ("${decodedHost}") casi idéntico a ${brand.label}`
+                  : `Dominio casi idéntico al sitio oficial de ${brand.label}`
               };
             }
           }
@@ -679,63 +852,61 @@
     const official = finding.brand.officialDomains[0];
 
     phishingBannerHost = document.createElement("div");
-    phishingBannerHost.id = "nullad-phishing-banner";
+    phishingBannerHost.id = "cryptad-phishing-banner";
     phishingBannerHost.style.cssText =
-      "position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;width:min(540px,calc(100vw - 24px));font-family:Inter,system-ui,sans-serif;";
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(6,8,15,0.96);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Inter,system-ui,sans-serif;";
 
     const shadow = phishingBannerHost.attachShadow({ mode: "closed" });
     shadow.innerHTML = `
       <style>
         .banner {
+          width: min(500px, 100%);
           background: #140f17;
           color: #f8fafc;
           border: 1.5px solid rgba(239, 68, 68, 0.72);
-          border-radius: 14px;
-          padding: 15px 17px;
-          box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
+          border-radius: 16px;
+          padding: 20px;
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78);
           font-size: 13px;
-          line-height: 1.45;
+          line-height: 1.5;
         }
         .head {
           display: flex;
           align-items: center;
-          gap: 9px;
+          gap: 10px;
           font-weight: 700;
-          font-size: 14px;
+          font-size: 15px;
           color: #fca5a5;
-          margin-bottom: 6px;
+          margin-bottom: 8px;
         }
         .dot {
-          width: 9px;
-          height: 9px;
+          width: 10px;
+          height: 10px;
           border-radius: 50%;
           background: #ef4444;
-          box-shadow: 0 0 10px #ef4444;
+          box-shadow: 0 0 12px #ef4444;
           flex-shrink: 0;
         }
         .body {
           color: #cbd5e1;
-          margin-bottom: 10px;
+          margin-bottom: 12px;
         }
         .meta {
-          background: rgba(0, 0, 0, 0.42);
+          background: rgba(0, 0, 0, 0.45);
           border: 1px solid rgba(255, 255, 255, 0.08);
-          border-radius: 9px;
-          padding: 8px 10px;
+          border-radius: 10px;
+          padding: 10px 12px;
           font-size: 12px;
           color: #e2e8f0;
-          margin-bottom: 12px;
+          margin-bottom: 14px;
           display: flex;
           flex-direction: column;
-          gap: 3px;
+          gap: 4px;
+          word-break: break-all;
         }
-        .meta b {
-          color: #ffffff;
-        }
-        .official {
-          color: #6ee7b7;
-          font-weight: 600;
-        }
+        .meta b { color: #ffffff; }
+        .official { color: #6ee7b7; font-weight: 600; }
+        .decoded { color: #fde68a; font-weight: 600; }
         .actions {
           display: flex;
           justify-content: flex-end;
@@ -744,7 +915,7 @@
         }
         button {
           border-radius: 8px;
-          padding: 7px 13px;
+          padding: 8px 14px;
           font-size: 12px;
           font-weight: 600;
           cursor: pointer;
@@ -754,24 +925,20 @@
           border: 1px solid rgba(255, 255, 255, 0.18);
           color: #94a3b8;
         }
-        .btn-risk:hover {
-          color: #f8fafc;
-          border-color: rgba(255, 255, 255, 0.35);
-        }
+        .btn-risk:hover { color: #f8fafc; border-color: rgba(255, 255, 255, 0.35); }
         .btn-leave {
           background: #ef4444;
           border: none;
           color: #ffffff;
         }
-        .btn-leave:hover {
-          background: #dc2626;
-        }
+        .btn-leave:hover { background: #dc2626; }
       </style>
-      <div class="banner" role="alert">
-        <div class="head"><span class="dot"></span>Posible sitio fraudulento detectado por NullAD Lite</div>
+      <div class="banner" role="alertdialog" aria-modal="true">
+        <div class="head"><span class="dot"></span>Sitio peligroso bloqueado antes de cargar</div>
         <div class="body" id="reason"></div>
         <div class="meta">
-          <div>Sitio actual: <b id="cur-host"></b></div>
+          <div>Dirección actual: <b id="cur-host"></b></div>
+          <div id="decoded-row" hidden>Dominio real decodificado (IDN): <span class="decoded" id="decoded-host"></span></div>
           <div>Sitio oficial de <span id="brand-name"></span>: <span class="official" id="official-host"></span></div>
         </div>
         <div class="actions">
@@ -782,8 +949,12 @@
     `;
 
     shadow.getElementById("reason").textContent =
-      `${finding.reason}. Verifica la dirección antes de ingresar contraseñas o datos bancarios.`;
+      `${finding.reason}. CryptAD detuvo la visualización para proteger tus credenciales.`;
     shadow.getElementById("cur-host").textContent = host;
+    if (finding.decodedHost && finding.decodedHost !== host) {
+      shadow.getElementById("decoded-row").hidden = false;
+      shadow.getElementById("decoded-host").textContent = finding.decodedHost;
+    }
     shadow.getElementById("brand-name").textContent = finding.brand.label;
     shadow.getElementById("official-host").textContent = official;
 
@@ -797,7 +968,7 @@
 
     shadow.getElementById("btn-continue").addEventListener("click", () => {
       try {
-        sessionStorage.setItem(`nullad_phishing_dismissed_${host}`, "1");
+        sessionStorage.setItem(`cryptad_phishing_dismissed_${host}`, "1");
       } catch {
         // Ignorar si sessionStorage está restringido
       }
@@ -812,7 +983,7 @@
 
     const host = location.hostname;
     try {
-      if (sessionStorage.getItem(`nullad_phishing_dismissed_${host}`) === "1") {
+      if (sessionStorage.getItem(`cryptad_phishing_dismissed_${host}`) === "1") {
         phishingChecked = true;
         return;
       }
@@ -820,7 +991,7 @@
       // Ignorar si sessionStorage no está disponible
     }
 
-    const finding = detectPhishingImpersonation(host);
+    const finding = phishingFindingCache || detectPhishingImpersonation(host);
     phishingChecked = true;
     if (!finding) return;
 
@@ -840,6 +1011,25 @@
       document.addEventListener("DOMContentLoaded", renderBanner, { once: true });
     }
   }
+
+  // Evaluación síncrona inmediata en document_start antes de cargar contenido
+  (() => {
+    const host = location.hostname;
+    let dismissed = false;
+    try {
+      dismissed = sessionStorage.getItem(`cryptad_phishing_dismissed_${host}`) === "1";
+    } catch {
+      dismissed = false;
+    }
+    if (!dismissed) {
+      phishingFindingCache = detectPhishingImpersonation(host);
+      if (phishingFindingCache) {
+        maybeRunPhishingCheck();
+      }
+    }
+  })();
+
+  syncConfigFromStorage();
 
   // =========================================================================
   // 4. SELECTOR VISUAL DE ELEMENTOS (ELEMENT PICKER EN SHADOW DOM)
@@ -974,6 +1164,94 @@
     }
   }
 
+  let zapUndoHistory = [];
+  let zapUndoToastHost = null;
+  let zapUndoToastTimer = null;
+
+  function undoLastElementHide(expectedSelector = null) {
+    const idx = expectedSelector
+      ? zapUndoHistory.findIndex((item) => item.selector === expectedSelector)
+      : zapUndoHistory.length - 1;
+    if (idx >= 0) {
+      const entry = zapUndoHistory.splice(idx, 1)[0];
+      if (entry.el && entry.el.isConnected) {
+        if (entry.prevDisplay) {
+          entry.el.style.setProperty("display", entry.prevDisplay, entry.prevPriority || "");
+        } else {
+          entry.el.style.removeProperty("display");
+        }
+      }
+    }
+    if (zapUndoToastHost) {
+      zapUndoToastHost.remove();
+      zapUndoToastHost = null;
+    }
+    if (zapUndoToastTimer) {
+      clearTimeout(zapUndoToastTimer);
+      zapUndoToastTimer = null;
+    }
+  }
+
+  function showZapUndoToast(selector) {
+    if (!document.documentElement) return;
+    if (zapUndoToastHost) zapUndoToastHost.remove();
+    if (zapUndoToastTimer) clearTimeout(zapUndoToastTimer);
+
+    zapUndoToastHost = document.createElement("div");
+    zapUndoToastHost.id = "cryptad-zap-undo-host";
+    zapUndoToastHost.style.cssText =
+      "position:fixed;bottom:18px;right:18px;z-index:2147483647;font-family:Inter,system-ui,sans-serif;";
+
+    const shadow = zapUndoToastHost.attachShadow({ mode: "closed" });
+    shadow.innerHTML = `
+      <style>
+        .toast {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          background: #0f172a;
+          color: #f8fafc;
+          border: 1px solid rgba(6, 182, 212, 0.5);
+          border-radius: 10px;
+          padding: 9px 12px;
+          box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+          font-size: 12px;
+        }
+        button {
+          border-radius: 6px;
+          padding: 4px 9px;
+          font-size: 11.5px;
+          font-weight: 600;
+          cursor: pointer;
+          border: none;
+          background: #06b6d4;
+          color: #082f49;
+        }
+        button:hover { background: #22d3ee; }
+      </style>
+      <div class="toast" role="status">
+        <span>Elemento ocultado en este sitio</span>
+        <button type="button" id="btn-undo">Deshacer</button>
+      </div>
+    `;
+
+    shadow.getElementById("btn-undo").addEventListener("click", () => {
+      undoLastElementHide(selector);
+      chrome.runtime.sendMessage({
+        type: "REMOVE_CUSTOM_COSMETIC",
+        domain: location.hostname,
+        selector
+      });
+    });
+
+    document.documentElement.appendChild(zapUndoToastHost);
+    zapUndoToastTimer = setTimeout(() => {
+      zapUndoToastHost?.remove();
+      zapUndoToastHost = null;
+      zapUndoToastTimer = null;
+    }, 8000);
+  }
+
   function startElementPicker() {
     if (!document.documentElement) return;
     stopElementPicker();
@@ -981,7 +1259,7 @@
     pickerLocked = false;
 
     pickerHost = document.createElement("div");
-    pickerHost.id = "nullad-picker-host";
+    pickerHost.id = "cryptad-picker-host";
     pickerHost.style.cssText =
       "position:fixed;inset:0;z-index:2147483647;pointer-events:none;font-family:Inter,system-ui,sans-serif;";
 
@@ -1068,7 +1346,7 @@
       <div class="hl" id="hl"></div>
       <div class="bar" id="bar" hidden>
         <div class="title">
-          <span>Selector Visual — NullAD Lite</span>
+          <span>Selector Visual — CryptAD</span>
           <span class="hint">ESC para cancelar</span>
         </div>
         <input type="text" id="sel" aria-label="Selector CSS" />
@@ -1096,6 +1374,15 @@
       const selector = pickerSelInput?.value?.trim();
       if (!selector) return;
       if (pickerTargetEl) {
+        zapUndoHistory.push({
+          el: pickerTargetEl,
+          prevDisplay: pickerTargetEl.style.getPropertyValue("display"),
+          prevPriority: pickerTargetEl.style.getPropertyPriority("display"),
+          selector
+        });
+        if (zapUndoHistory.length > 10) {
+          zapUndoHistory.shift();
+        }
         pickerTargetEl.style.setProperty("display", "none", "important");
       }
       chrome.runtime.sendMessage({
@@ -1104,6 +1391,7 @@
         selector
       });
       stopElementPicker();
+      showZapUndoToast(selector);
     });
 
     document.documentElement.appendChild(pickerHost);
@@ -1115,6 +1403,11 @@
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg && msg.type === "START_ELEMENT_PICKER") {
       startElementPicker();
+      sendResponse({ ok: true });
+      return true;
+    }
+    if (msg && msg.type === "UNDO_ELEMENT_HIDE") {
+      undoLastElementHide(msg.selector || null);
       sendResponse({ ok: true });
       return true;
     }

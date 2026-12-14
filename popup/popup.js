@@ -1,39 +1,53 @@
 /**
- * NullAD Lite — Popup Controller
+ * CryptAD — Minimal Active-Tab Popup Controller
  */
 
 (() => {
   const body = document.body;
   const btnPower = document.getElementById("btn-power");
-  const btnAbout = document.getElementById("btn-about");
-  const btnOptions = document.getElementById("btn-options");
-  const btnSiteToggle = document.getElementById("btn-site-toggle");
-  const btnElementPicker = document.getElementById("btn-element-picker");
-  const siteToggleText = document.getElementById("site-toggle-text");
+  const statusLabel = document.getElementById("status-label");
+  const siteHostnameEl = document.getElementById("site-hostname");
+  const toggleSite = document.getElementById("toggle-site");
+  const btnPauseOptions = document.getElementById("btn-pause-options");
   const pauseMenu = document.getElementById("pause-menu");
   const pauseOpts = document.querySelectorAll(".pause-opt");
 
-  const statusLabel = document.getElementById("status-label");
-  const siteHostnameEl = document.getElementById("site-hostname");
-
-  const statPage = document.getElementById("stat-page");
-  const statTotal = document.getElementById("stat-total");
+  const btnImpactToggle = document.getElementById("btn-impact-toggle");
+  const impactSummaryEl = document.getElementById("impact-summary");
+  const domainInspector = document.getElementById("domain-inspector");
+  const domainList = document.getElementById("domain-list");
+  const domainEmpty = document.getElementById("domain-empty");
 
   const toggleAds = document.getElementById("toggle-ads");
-  const toggleMalware = document.getElementById("toggle-malware");
   const toggleTrackers = document.getElementById("toggle-trackers");
+  const toggleMalware = document.getElementById("toggle-malware");
+  const countAds = document.getElementById("count-ads");
+  const countTrackers = document.getElementById("count-trackers");
+  const malwareLockBadge = document.getElementById("malware-lock-badge");
+
+  const btnElementPicker = document.getElementById("btn-element-picker");
+  const btnRepairSite = document.getElementById("btn-repair-site");
+  const repairLabel = document.getElementById("repair-label");
+  const btnOptions = document.getElementById("btn-options");
+  const btnUndoZapper = document.getElementById("btn-undo-zapper");
 
   let activeTabId = null;
   let activeDomain = "";
   let currentState = null;
-  let currentTabCount = 0;
+  let currentTabSummary = null;
 
-  function formatCompact(num) {
-    const n = Number(num) || 0;
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 10_000) return `${(n / 1_000).toFixed(1)}k`;
-    return n.toLocaleString("es-ES");
-  }
+  const CATEGORY_SHORT = {
+    ads: "Anuncio",
+    streaming: "Streaming",
+    popunder: "Popunder",
+    trackers: "Rastreador",
+    urlClean: "URL limpia",
+    cookies: "Cookies",
+    malware: "Malware",
+    phishing: "Phishing",
+    clickfix: "ClickFix",
+    custom: "Regla"
+  };
 
   function extractSiteDomain(url) {
     if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
@@ -56,14 +70,28 @@
     );
   }
 
-  function formatPauseLabel(entry) {
-    if (!entry) return "Pausado en este sitio";
-    if (entry.mode === "tab") return "Pausado • Esta pestaña";
-    if (entry.expiresAt) {
-      const minsLeft = Math.max(1, Math.ceil((entry.expiresAt - Date.now()) / 60000));
-      return `Pausado • ${minsLeft} min restantes`;
+  function findRepairEntry(domain, siteRepairs) {
+    if (!domain || !siteRepairs || typeof siteRepairs !== "object") return null;
+    const parts = domain.split(".").filter(Boolean);
+    for (let i = 0; i <= parts.length - 2; i++) {
+      const candidate = parts.slice(i).join(".");
+      if (siteRepairs[candidate]) return { key: candidate, entry: siteRepairs[candidate] };
     }
-    return "Pausado en este sitio";
+    return null;
+  }
+
+  function formatBytesCompact(bytes) {
+    const b = Math.max(0, Number(bytes) || 0);
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB ahorrados`;
+    if (b >= 1024) return `${Math.round(b / 1024)} KB ahorrados`;
+    return "";
+  }
+
+  function formatMsCompact(ms) {
+    const val = Math.max(0, Math.round(Number(ms) || 0));
+    if (val >= 1000) return `${(val / 1000).toFixed(1)} s ganados`;
+    if (val >= 20) return `${val} ms ganados`;
+    return "";
   }
 
   function setSwitchState(el, checked, disabled = false) {
@@ -83,57 +111,154 @@
     });
   }
 
-  function render(state, tabCount) {
+  function buildImpactParts(summary) {
+    if (!summary || summary.total === 0) {
+      return "Sin bloqueos en esta página";
+    }
+    const adsCount = (summary.ads || 0) + (summary.streaming || 0) + (summary.popunder || 0);
+    const trackersCount = (summary.trackers || 0) + (summary.urlClean || 0);
+    const threatsCount = (summary.malware || 0) + (summary.phishing || 0) + (summary.clickfix || 0);
+    const cookiesCount = summary.cookies || 0;
+
+    const parts = [];
+    if (threatsCount > 0) parts.push(`${threatsCount} ${threatsCount === 1 ? "amenaza" : "amenazas"}`);
+    if (trackersCount > 0) parts.push(`${trackersCount} ${trackersCount === 1 ? "rastreador" : "rastreadores"}`);
+    if (adsCount > 0) parts.push(`${adsCount} ${adsCount === 1 ? "anuncio" : "anuncios"}`);
+    if (cookiesCount > 0) parts.push(`${cookiesCount} ${cookiesCount === 1 ? "cookie" : "cookies"}`);
+
+    const bw = formatBytesCompact(summary.savedBytes);
+    const tm = formatMsCompact(summary.savedMs);
+    if (bw) parts.push(bw);
+    else if (tm) parts.push(tm);
+
+    if (parts.length === 0) {
+      parts.push(`${summary.total} ${summary.total === 1 ? "elemento bloqueado" : "elementos bloqueados"}`);
+    }
+    return parts.join(" · ");
+  }
+
+  function renderDomainList(domains) {
+    domainList.innerHTML = "";
+    if (!Array.isArray(domains) || domains.length === 0) {
+      domainEmpty.hidden = false;
+      return;
+    }
+    domainEmpty.hidden = true;
+
+    for (const item of domains) {
+      const li = document.createElement("li");
+      li.className = "domain-row";
+
+      const name = document.createElement("span");
+      name.className = "domain-name";
+      name.textContent = item.domain;
+      name.title = item.domain;
+
+      const meta = document.createElement("span");
+      meta.className = "domain-meta";
+
+      const tag = document.createElement("span");
+      tag.className = `cat-tag ${item.category}`;
+      tag.textContent = CATEGORY_SHORT[item.category] || item.category;
+
+      const qty = document.createElement("span");
+      qty.textContent = `×${item.count}`;
+
+      meta.appendChild(tag);
+      meta.appendChild(qty);
+      li.appendChild(name);
+      li.appendChild(meta);
+      domainList.appendChild(li);
+    }
+  }
+
+  function deriveStatus(state, pauseEntry, repairInfo, summary) {
+    if (!state.enabled) {
+      return { code: "disabled", label: "Protección desactivada" };
+    }
+    const threats = (summary?.malware || 0) + (summary?.phishing || 0) + (summary?.clickfix || 0);
+    if (threats > 0) {
+      return { code: "threat", label: "Amenaza bloqueada" };
+    }
+    if (repairInfo) {
+      return { code: "repair", label: "Modo reparación · Malware activo" };
+    }
+    if (pauseEntry) {
+      if (pauseEntry.mode === "tab") return { code: "paused", label: "Pausado en esta pestaña" };
+      if (pauseEntry.expiresAt) {
+        const mins = Math.max(1, Math.ceil((pauseEntry.expiresAt - Date.now()) / 60000));
+        return { code: "paused", label: `Pausado en este sitio (${mins} min)` };
+      }
+      return { code: "paused", label: "Pausado en este sitio" };
+    }
+    const trackers = (summary?.trackers || 0) + (summary?.urlClean || 0);
+    if (trackers > 0) {
+      return { code: "neutralized", label: "Rastreadores neutralizados" };
+    }
+    return { code: "active", label: "Protegido" };
+  }
+
+  function render(state, tabSummary) {
     currentState = state;
-    currentTabCount = tabCount;
+    currentTabSummary = tabSummary || { total: 0, domains: [] };
 
     const pauseEntry = activeDomain ? findWhitelistEntry(activeDomain, state.whitelist) : null;
     const isPausedOnSite = Boolean(pauseEntry);
+    const repairInfo = activeDomain ? findRepairEntry(activeDomain, state.siteRepairs) : null;
+    const isRepairMode = Boolean(repairInfo);
 
-    let status = "active";
-    let statusText = "Protegido";
-
-    if (!state.enabled) {
-      status = "disabled";
-      statusText = "Protección desactivada";
-      pauseMenu.hidden = true;
-    } else if (isPausedOnSite) {
-      status = "paused";
-      statusText = formatPauseLabel(pauseEntry);
-      pauseMenu.hidden = true;
-    }
-
-    body.setAttribute("data-status", status);
-    statusLabel.textContent = statusText;
+    const status = deriveStatus(state, pauseEntry, repairInfo, currentTabSummary);
+    body.setAttribute("data-status", status.code);
+    statusLabel.textContent = status.label;
     btnPower.setAttribute("aria-pressed", state.enabled ? "true" : "false");
 
     if (activeDomain) {
       siteHostnameEl.textContent = activeDomain;
       siteHostnameEl.title = activeDomain;
-      btnSiteToggle.hidden = false;
-      btnSiteToggle.disabled = !state.enabled;
-      btnSiteToggle.classList.toggle("is-paused", isPausedOnSite);
-      btnElementPicker.hidden = !state.enabled || isPausedOnSite;
-      siteToggleText.textContent = isPausedOnSite
-        ? "Reanudar en este sitio"
-        : pauseMenu.hidden
-          ? "Pausar en este sitio"
-          : "Cancelar pausa";
+      setSwitchState(toggleSite, state.enabled && !isPausedOnSite, !state.enabled);
+      btnPauseOptions.hidden = !state.enabled || isPausedOnSite;
+      if (!state.enabled || isPausedOnSite) {
+        pauseMenu.hidden = true;
+      }
     } else {
       siteHostnameEl.textContent = "Página del navegador";
       siteHostnameEl.title = "";
-      btnSiteToggle.hidden = true;
-      btnElementPicker.hidden = true;
-      btnSiteToggle.classList.remove("is-paused");
+      setSwitchState(toggleSite, false, true);
+      btnPauseOptions.hidden = true;
       pauseMenu.hidden = true;
     }
 
-    statPage.textContent = formatCompact(tabCount);
-    statTotal.textContent = formatCompact(state.stats.total);
+    impactSummaryEl.textContent = buildImpactParts(currentTabSummary);
+    renderDomainList(currentTabSummary.domains);
+
+    const adsTab = (currentTabSummary.ads || 0) + (currentTabSummary.streaming || 0) + (currentTabSummary.popunder || 0);
+    const trackersTab = (currentTabSummary.trackers || 0) + (currentTabSummary.urlClean || 0);
+
+    countAds.textContent = String(adsTab);
+    countAds.hidden = adsTab === 0;
+    countTrackers.textContent = String(trackersTab);
+    countTrackers.hidden = trackersTab === 0;
 
     setSwitchState(toggleAds, state.rulesets.ruleset_ads, !state.enabled);
-    setSwitchState(toggleMalware, state.rulesets.ruleset_malware, !state.enabled);
     setSwitchState(toggleTrackers, state.rulesets.ruleset_trackers, !state.enabled);
+    setSwitchState(toggleMalware, state.rulesets.ruleset_malware, !state.enabled);
+    malwareLockBadge.hidden = !isRepairMode;
+
+    const canActOnSite = Boolean(activeDomain && state.enabled && !isPausedOnSite);
+    btnElementPicker.disabled = !canActOnSite;
+    btnRepairSite.disabled = !activeDomain || !state.enabled || isPausedOnSite;
+    btnRepairSite.setAttribute("aria-pressed", isRepairMode ? "true" : "false");
+    repairLabel.textContent = isRepairMode ? "Restaurar sitio" : "Reparar página";
+
+    const customForSite = activeDomain && state.customCosmeticRules?.[activeDomain];
+    btnUndoZapper.hidden = !(Array.isArray(customForSite) && customForSite.length > 0);
+  }
+
+  async function refreshState() {
+    const res = await sendMessage({ type: "GET_STATE", tabId: activeTabId });
+    if (res.ok && res.state) {
+      render(res.state, res.tabSummary);
+    }
   }
 
   async function init() {
@@ -142,11 +267,7 @@
       activeTabId = tab.id;
       activeDomain = extractSiteDomain(tab.url);
     }
-
-    const res = await sendMessage({ type: "GET_STATE", tabId: activeTabId });
-    if (res.ok && res.state) {
-      render(res.state, res.tabCount || 0);
-    }
+    await refreshState();
   }
 
   btnPower.addEventListener("click", async () => {
@@ -155,26 +276,26 @@
       type: "SET_GLOBAL_ENABLED",
       enabled: !currentState.enabled
     });
-    if (res.ok) {
-      const refreshed = await sendMessage({ type: "GET_STATE", tabId: activeTabId });
-      if (refreshed.ok) render(refreshed.state, refreshed.tabCount || 0);
-    }
+    if (res.ok) await refreshState();
   });
 
-  btnSiteToggle.addEventListener("click", async () => {
+  toggleSite.addEventListener("click", async () => {
     if (!activeDomain || !currentState?.enabled) return;
     const pauseEntry = findWhitelistEntry(activeDomain, currentState.whitelist);
+    const res = pauseEntry
+      ? await sendMessage({ type: "RESUME_SITE", domain: pauseEntry.domain || activeDomain })
+      : await sendMessage({
+          type: "PAUSE_SITE",
+          domain: activeDomain,
+          mode: "permanent",
+          tabId: activeTabId
+        });
+    pauseMenu.hidden = true;
+    if (res.ok && res.state) render(res.state, currentTabSummary);
+  });
 
-    if (pauseEntry) {
-      const res = await sendMessage({
-        type: "RESUME_SITE",
-        domain: pauseEntry.domain || activeDomain
-      });
-      if (res.ok && res.state) render(res.state, currentTabCount);
-    } else {
-      pauseMenu.hidden = !pauseMenu.hidden;
-      siteToggleText.textContent = pauseMenu.hidden ? "Pausar en este sitio" : "Cancelar pausa";
-    }
+  btnPauseOptions.addEventListener("click", () => {
+    pauseMenu.hidden = !pauseMenu.hidden;
   });
 
   pauseOpts.forEach((btn) => {
@@ -188,8 +309,14 @@
         tabId: activeTabId
       });
       pauseMenu.hidden = true;
-      if (res.ok && res.state) render(res.state, currentTabCount);
+      if (res.ok && res.state) render(res.state, currentTabSummary);
     });
+  });
+
+  btnImpactToggle.addEventListener("click", () => {
+    const expanded = btnImpactToggle.getAttribute("aria-expanded") === "true";
+    btnImpactToggle.setAttribute("aria-expanded", expanded ? "false" : "true");
+    domainInspector.hidden = expanded;
   });
 
   function bindRulesetToggle(el, rulesetId) {
@@ -200,23 +327,13 @@
         rulesetId,
         enabled: !currentState.rulesets[rulesetId]
       });
-      if (res.ok && res.state) render(res.state, currentTabCount);
+      if (res.ok && res.state) render(res.state, currentTabSummary);
     });
   }
 
   bindRulesetToggle(toggleAds, "ruleset_ads");
-  bindRulesetToggle(toggleMalware, "ruleset_malware");
   bindRulesetToggle(toggleTrackers, "ruleset_trackers");
-
-  btnAbout.addEventListener("click", () => {
-    chrome.tabs.create({ url: chrome.runtime.getURL("options/options.html#about") });
-    window.close();
-  });
-
-  btnOptions.addEventListener("click", () => {
-    chrome.runtime.openOptionsPage();
-    window.close();
-  });
+  bindRulesetToggle(toggleMalware, "ruleset_malware");
 
   btnElementPicker.addEventListener("click", () => {
     if (typeof activeTabId !== "number" || activeTabId < 0) return;
@@ -224,6 +341,43 @@
       void chrome.runtime.lastError;
       window.close();
     });
+  });
+
+  btnRepairSite.addEventListener("click", async () => {
+    if (!activeDomain || !currentState?.enabled) return;
+    const existing = findRepairEntry(activeDomain, currentState.siteRepairs);
+    const res = existing
+      ? await sendMessage({ type: "CLEAR_SITE_REPAIR", domain: existing.key })
+      : await sendMessage({
+          type: "SET_SITE_REPAIR",
+          domain: activeDomain,
+          cosmeticOff: true,
+          scriptletsOff: true,
+          cookiesOff: false
+        });
+    if (res.ok && res.state) {
+      render(res.state, currentTabSummary);
+    }
+  });
+
+  btnUndoZapper.addEventListener("click", async () => {
+    if (!activeDomain) return;
+    const res = await sendMessage({ type: "UNDO_LAST_COSMETIC", domain: activeDomain });
+    if (res.ok && res.state) {
+      if (typeof activeTabId === "number" && activeTabId >= 0 && res.removedSelector) {
+        chrome.tabs.sendMessage(
+          activeTabId,
+          { type: "UNDO_ELEMENT_HIDE", selector: res.removedSelector },
+          () => void chrome.runtime.lastError
+        );
+      }
+      render(res.state, currentTabSummary);
+    }
+  });
+
+  btnOptions.addEventListener("click", () => {
+    chrome.runtime.openOptionsPage();
+    window.close();
   });
 
   init();

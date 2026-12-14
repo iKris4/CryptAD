@@ -1,5 +1,5 @@
 /**
- * NullAD Lite — Escudo Anti-Popunder y Proxy First-Party (MAIN world)
+ * CryptAD — Escudo Anti-Popunder y Proxy First-Party (MAIN world)
  * 1. Bloquea scripts inyectados dinámicamente con firma de proxy anti-adblock o cargadores de banners.
  * 2. Intercepta fetch/XHR hacia prefijos data-origin y hosts bloqueados con sobrecarga mínima.
  * 3. Bloquea popunders (window.open) dirigidos a redireccionadores conocidos o disparados sin clic intencional.
@@ -122,7 +122,7 @@
 
   function reportPopunderBlocked(host) {
     window.dispatchEvent(
-      new CustomEvent("nullad-popunder-blocked", {
+      new CustomEvent("cryptad-popunder-blocked", {
         detail: { host: host || location.hostname }
       })
     );
@@ -167,8 +167,11 @@
     return Boolean(el.closest(INTERACTIVE_SELECTOR));
   }
 
-  window.addEventListener("nullad-config", (e) => {
-    if (e.detail && typeof e.detail.enabled === "boolean") {
+  window.addEventListener("cryptad-config", (e) => {
+    if (!e.detail) return;
+    if (typeof e.detail.popunderGuard === "boolean") {
+      guardActive = e.detail.popunderGuard;
+    } else if (typeof e.detail.enabled === "boolean") {
       guardActive = e.detail.enabled;
     }
   });

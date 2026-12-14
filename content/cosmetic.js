@@ -1,17 +1,36 @@
 /**
- * NullAD Lite — Ultra-Lightweight CSS Cosmetic Filter (document_start)
- * Inyecta una sola hoja de estilos estática sin MutationObserver ni bucles en DOM.
+ * CryptAD — Efficient Cosmetic Filter & Throttled Dynamic Cleaner (document_start)
+ * 1. Inyecta hojas CSS ligeras en document_start sin bloquear el render.
+ * 2. MutationObserver con debounce (180 ms) + requestIdleCallback para anuncios dinámicos.
+ * 3. Respeta Smart Safe-Pause (cosmeticOff) y fallback de cookies bajo demanda.
  */
 
 (() => {
-  const STYLE_ID = "nullad-cosmetic";
-  const SITE_STYLE_ID = "nullad-cosmetic-site";
-  const ANNOYANCES_STYLE_ID = "nullad-annoyances";
+  const STYLE_ID = "cryptad-cosmetic";
+  const SITE_STYLE_ID = "cryptad-cosmetic-site";
+  const ANTI_ADBLOCK_STYLE_ID = "cryptad-anti-adblock";
+  const COOKIE_FALLBACK_STYLE_ID = "cryptad-cookie-fallback";
+
   let currentShouldHide = false;
   let currentAnnoyances = false;
+  let currentCookieFallback = false;
+  let cookieFallbackForced = false;
   let currentTabId = null;
   let siteCssCache = null;
   let siteCssRequested = false;
+
+  const DYNAMIC_AD_SELECTOR = [
+    "ins.adsbygoogle",
+    "[data-ad-slot]",
+    "[data-google-query-id]",
+    '[id^="div-gpt-ad"]',
+    '[id^="google_ads_iframe"]',
+    'iframe[src*="doubleclick.net"]',
+    'iframe[src*="googlesyndication.com"]',
+    'iframe[src*="amazon-adsystem.com"]'
+  ].join(",");
+
+  const PROTECTED_WRAPPER_TAGS = new Set(["BODY", "HTML", "MAIN", "ARTICLE", "SECTION", "HEADER", "FOOTER", "NAV"]);
 
   const COSMETIC_CSS = `
     ins.adsbygoogle,
@@ -55,7 +74,24 @@
     }
   `;
 
-  const ANNOYANCES_CSS = `
+  const ANTI_ADBLOCK_CSS = `
+    .fc-ab-root,
+    .adblock-modal,
+    #adblock-notice {
+      display: none !important;
+      visibility: hidden !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    html:has(.fc-ab-root, .adblock-modal),
+    body:has(.fc-ab-root, .adblock-modal) {
+      overflow: auto !important;
+      overflow-y: auto !important;
+    }
+  `;
+
+  const COOKIE_FALLBACK_CSS = `
     #onetrust-consent-sdk,
     #onetrust-banner-sdk,
     .onetrust-pc-dark-filter,
@@ -70,18 +106,15 @@
     [id^="sp_message_container_"],
     .sp_veil,
     .osano-cm-window,
-    .cky-consent-container,
-    .fc-ab-root,
-    .adblock-modal,
-    #adblock-notice {
+    .cky-consent-container {
       display: none !important;
       visibility: hidden !important;
       opacity: 0 !important;
       pointer-events: none !important;
     }
 
-    html:has(#onetrust-consent-sdk, .qc-cmp2-container, #CybotCookiebotDialog, .fc-consent-root, #didomi-host, [id^="sp_message_container_"], .fc-ab-root, .adblock-modal),
-    body:has(#onetrust-consent-sdk, .qc-cmp2-container, #CybotCookiebotDialog, .fc-consent-root, #didomi-host, [id^="sp_message_container_"], .fc-ab-root, .adblock-modal) {
+    html:has(#onetrust-consent-sdk, .qc-cmp2-container, #CybotCookiebotDialog, .fc-consent-root, #didomi-host, [id^="sp_message_container_"]),
+    body:has(#onetrust-consent-sdk, .qc-cmp2-container, #CybotCookiebotDialog, .fc-consent-root, #didomi-host, [id^="sp_message_container_"]) {
       overflow: auto !important;
       overflow-y: auto !important;
     }
@@ -192,40 +225,148 @@
     });
   }
 
-  function applySiteStyle(css) {
-    const existingSite = document.getElementById(SITE_STYLE_ID);
-    if (!currentShouldHide || !css) {
-      if (existingSite) existingSite.remove();
+  function getRepairEntry(hostname, siteRepairs) {
+    if (!hostname || !siteRepairs || typeof siteRepairs !== "object") return null;
+    const normalized = hostname.replace(/^www\./, "").toLowerCase();
+    const parts = normalized.split(".").filter(Boolean);
+    for (let i = 0; i <= parts.length - 2; i++) {
+      const candidate = parts.slice(i).join(".");
+      if (siteRepairs[candidate] && typeof siteRepairs[candidate] === "object") {
+        return siteRepairs[candidate];
+      }
+    }
+    return null;
+  }
+
+  function applyStyleTag(id, css, active) {
+    const existing = document.getElementById(id);
+    if (!active || !css) {
+      if (existing) existing.remove();
       return;
     }
-    if (existingSite) {
-      if (existingSite.textContent !== css) {
-        existingSite.textContent = css;
-      }
+    if (existing) {
+      if (existing.textContent !== css) existing.textContent = css;
       return;
     }
     const root = document.documentElement || document.head;
     if (!root) return;
     const style = document.createElement("style");
-    style.id = SITE_STYLE_ID;
+    style.id = id;
     style.textContent = css;
     root.appendChild(style);
   }
 
-  function applyAnnoyancesStyle(shouldHideAnnoyances) {
-    const existing = document.getElementById(ANNOYANCES_STYLE_ID);
-    if (!shouldHideAnnoyances) {
-      if (existing) existing.remove();
+  function applySiteStyle(css) {
+    applyStyleTag(SITE_STYLE_ID, css, currentShouldHide);
+  }
+
+  // =========================================================================
+  // DynamicCosmeticCleaner: MutationObserver debounced + requestIdleCallback
+  // =========================================================================
+  const pendingRoots = new Set();
+  let dynamicObserver = null;
+  let debounceTimer = null;
+
+  function collapseEmptyWrapper(el) {
+    const parent = el?.parentElement;
+    if (!parent || PROTECTED_WRAPPER_TAGS.has(parent.tagName)) return;
+    if (parent.childElementCount > 2) return;
+    if ((parent.textContent || "").trim().length > 0) return;
+    const hasVisibleSibling = Array.from(parent.children).some((child) => {
+      if (child === el) return false;
+      const st = window.getComputedStyle(child);
+      return st.display !== "none" && st.visibility !== "hidden";
+    });
+    if (!hasVisibleSibling) {
+      parent.style.setProperty("display", "none", "important");
+    }
+  }
+
+  function hideDynamicNode(el) {
+    if (!el || el.nodeType !== 1) return;
+    if (el.dataset && el.dataset.cryptadHidden === "1") return;
+    el.dataset.cryptadHidden = "1";
+    el.style.setProperty("display", "none", "important");
+    el.style.setProperty("visibility", "hidden", "important");
+    el.style.setProperty("height", "0", "important");
+    el.style.setProperty("min-height", "0", "important");
+    collapseEmptyWrapper(el);
+  }
+
+  function flushDynamicQueue() {
+    debounceTimer = null;
+    if (!currentShouldHide || pendingRoots.size === 0) {
+      pendingRoots.clear();
       return;
     }
-    if (!existing) {
-      const root = document.documentElement || document.head;
-      if (!root) return;
-      const style = document.createElement("style");
-      style.id = ANNOYANCES_STYLE_ID;
-      style.textContent = ANNOYANCES_CSS;
-      root.appendChild(style);
+    const batch = Array.from(pendingRoots).slice(0, 120);
+    pendingRoots.clear();
+
+    const runBatch = () => {
+      if (!currentShouldHide) return;
+      for (const node of batch) {
+        if (!node || !node.isConnected) continue;
+        if (typeof node.matches === "function" && node.matches(DYNAMIC_AD_SELECTOR)) {
+          hideDynamicNode(node);
+        }
+        if (typeof node.querySelectorAll === "function") {
+          const nested = node.querySelectorAll(DYNAMIC_AD_SELECTOR);
+          for (let i = 0; i < nested.length && i < 40; i++) {
+            hideDynamicNode(nested[i]);
+          }
+        }
+      }
+    };
+
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(runBatch, { timeout: 250 });
+    } else {
+      setTimeout(runBatch, 50);
     }
+  }
+
+  function scheduleDynamicFlush() {
+    if (debounceTimer !== null) return;
+    debounceTimer = setTimeout(flushDynamicQueue, 180);
+  }
+
+  function startDynamicCleaner() {
+    if (dynamicObserver || !currentShouldHide) return;
+    const attach = () => {
+      if (dynamicObserver || !currentShouldHide || !document.body) return;
+      dynamicObserver = new MutationObserver((mutations) => {
+        if (!currentShouldHide) return;
+        for (const m of mutations) {
+          for (const added of m.addedNodes) {
+            if (added && added.nodeType === 1 && pendingRoots.size < 120) {
+              pendingRoots.add(added);
+            }
+          }
+        }
+        if (pendingRoots.size > 0) {
+          scheduleDynamicFlush();
+        }
+      });
+      dynamicObserver.observe(document.body, { childList: true, subtree: true });
+    };
+
+    if (document.body) {
+      attach();
+    } else {
+      document.addEventListener("DOMContentLoaded", attach, { once: true });
+    }
+  }
+
+  function stopDynamicCleaner() {
+    if (dynamicObserver) {
+      dynamicObserver.disconnect();
+      dynamicObserver = null;
+    }
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    pendingRoots.clear();
   }
 
   function requestSiteCosmetic(forceRefresh = false) {
@@ -247,51 +388,52 @@
     );
   }
 
-  function applyCosmeticState(enabled, cosmeticEnabled, annoyancesEnabled, whitelist, forceRefresh = false) {
-    const notPaused = enabled !== false && !isDomainWhitelisted(location.hostname, whitelist, currentTabId);
-    const shouldHide = notPaused && cosmeticEnabled !== false;
-    const shouldHideAnnoyances = notPaused && annoyancesEnabled !== false;
+  function applyCosmeticState(data, forceRefresh = false) {
+    const repair = getRepairEntry(location.hostname, data.siteRepairs);
+    const notPaused = data.enabled !== false && !isDomainWhitelisted(location.hostname, data.whitelist, currentTabId);
+    const cosmeticPausedByRepair = Boolean(repair && repair.cosmeticOff);
+
+    const shouldHide = notPaused && !cosmeticPausedByRepair && data.cosmeticEnabled !== false;
+    const shouldHideAnnoyances = notPaused && !cosmeticPausedByRepair && data.annoyancesEnabled !== false;
+    const shouldApplyCookieFallback =
+      notPaused &&
+      !cosmeticPausedByRepair &&
+      !(repair && repair.cookiesOff) &&
+      data.annoyancesEnabled !== false &&
+      (data.cookieAutoRejectEnabled === false || cookieFallbackForced);
 
     currentShouldHide = shouldHide;
     currentAnnoyances = shouldHideAnnoyances;
-    const existing = document.getElementById(STYLE_ID);
+    currentCookieFallback = shouldApplyCookieFallback;
 
-    if (shouldHide) {
-      if (!existing) {
-        const root = document.documentElement || document.head;
-        if (root) {
-          const style = document.createElement("style");
-          style.id = STYLE_ID;
-          style.textContent = getCosmeticCssForHost(location.hostname);
-          root.appendChild(style);
-        }
-      }
+    applyStyleTag(STYLE_ID, getCosmeticCssForHost(location.hostname), currentShouldHide);
+    if (currentShouldHide) {
       requestSiteCosmetic(forceRefresh);
+      startDynamicCleaner();
     } else {
-      if (existing) existing.remove();
-      const existingSite = document.getElementById(SITE_STYLE_ID);
-      if (existingSite) existingSite.remove();
+      applyStyleTag(SITE_STYLE_ID, "", false);
+      stopDynamicCleaner();
     }
 
-    applyAnnoyancesStyle(currentAnnoyances);
+    applyStyleTag(ANTI_ADBLOCK_STYLE_ID, ANTI_ADBLOCK_CSS, currentAnnoyances);
+    applyStyleTag(COOKIE_FALLBACK_STYLE_ID, COOKIE_FALLBACK_CSS, currentCookieFallback);
   }
 
   function syncFromStorage(forceRefresh = false) {
     chrome.storage.local.get(
-      ["enabled", "cosmeticEnabled", "annoyancesEnabled", "whitelist"],
+      ["enabled", "cosmeticEnabled", "annoyancesEnabled", "cookieAutoRejectEnabled", "whitelist", "siteRepairs"],
       (data) => {
-        applyCosmeticState(
-          data.enabled,
-          data.cosmeticEnabled,
-          data.annoyancesEnabled,
-          data.whitelist,
-          forceRefresh
-        );
+        applyCosmeticState(data, forceRefresh);
       }
     );
   }
 
   syncFromStorage(false);
+
+  window.addEventListener("cryptad-cookie-fallback", () => {
+    cookieFallbackForced = true;
+    syncFromStorage(false);
+  });
 
   chrome.runtime.sendMessage({ type: "GET_TAB_ID" }, (res) => {
     if (chrome.runtime.lastError) return;
@@ -308,7 +450,9 @@
       !changes.enabled &&
       !changes.cosmeticEnabled &&
       !changes.annoyancesEnabled &&
+      !changes.cookieAutoRejectEnabled &&
       !changes.whitelist &&
+      !changes.siteRepairs &&
       !siteChanged
     ) {
       return;

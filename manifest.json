@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "NullAD Lite — Bloqueador de Publicidad y Malware",
-  "short_name": "NullAD Lite",
-  "version": "1.2.0",
-  "description": "Bloqueador ultraligero de publicidad, streaming (Twitch/YouTube), malware, ClickFix, botones falsos y rastreadores con motor nativo Manifest V3.",
+  "name": "CryptAD — Bloqueador de Publicidad y Malware",
+  "short_name": "CryptAD",
+  "version": "2.0.0",
+  "description": "Bloqueador ultraligero multicapa de publicidad, rastreadores, malware, phishing homográfico, cookies y anti-adblock con motor nativo Manifest V3.",
   "permissions": [
     "declarativeNetRequest",
     "declarativeNetRequestFeedback",
@@ -18,7 +18,7 @@
   ],
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "NullAD Lite — Protección Activa",
+    "default_title": "CryptAD — Protección Activa",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -54,6 +54,17 @@
         "https://*/*"
       ],
       "js": [
+        "content/cookie-rejector.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content/defuser-main.js",
         "content/clipboard-guard-main.js",
         "content/popunder-guard-main.js"
       ],

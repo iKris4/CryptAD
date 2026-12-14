@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NullAD Lite — Panel de Control</title>
+  <title>CryptAD — Panel de Control</title>
   <link rel="stylesheet" href="options.css" />
 </head>
 <body>
@@ -11,10 +11,10 @@
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <img src="../icons/icon48.png" alt="NullAD Lite" class="sidebar-logo" />
+        <img src="../icons/icon128.png" alt="CryptAD" class="sidebar-logo" />
         <div>
-          <div class="sidebar-title">NullAD Lite</div>
-          <div class="sidebar-version">v1.2.0 • Motor MV3</div>
+          <div class="sidebar-title">CryptAD</div>
+          <div class="sidebar-version">v2.0.0 • Motor MV3</div>
         </div>
       </div>
 
@@ -168,7 +168,7 @@
               <tbody id="recent-tbody"></tbody>
             </table>
             <div id="recent-empty" class="empty-state">
-              Navega por la web para ver en tiempo real las peticiones bloqueadas y enlaces limpiados por NullAD Lite.
+              Navega por la web para ver en tiempo real las peticiones bloqueadas y enlaces limpiados por CryptAD.
             </div>
           </div>
         </div>
@@ -310,6 +310,39 @@
           <div class="filter-card">
             <div class="filter-card-info">
               <div class="filter-title-row">
+                <h3>Rechazo Automático Real de Cookies</h3>
+                <span class="pill-count accent-rose">Interactivo + Scroll</span>
+              </div>
+              <p>Detecta CMPs y pulsa automáticamente "Rechazar todo" o "Solo necesarias" restaurando el scroll de la página.</p>
+            </div>
+            <button id="opt-toggle-cookies" class="switch" role="switch" aria-checked="true" aria-label="Activar rechazo automático de cookies"></button>
+          </div>
+
+          <div class="filter-card">
+            <div class="filter-card-info">
+              <div class="filter-title-row">
+                <h3>Defuser Anti-Adblock y Cryptomineros</h3>
+                <span class="pill-count">Scriptlets ligeros</span>
+              </div>
+              <p>Neutraliza scripts comunes de detección de bloqueadores y detiene Workers y globales de minería cripto.</p>
+            </div>
+            <button id="opt-toggle-defuser" class="switch" role="switch" aria-checked="true" aria-label="Activar Defuser Anti-Adblock"></button>
+          </div>
+
+          <div class="filter-card">
+            <div class="filter-card-info">
+              <div class="filter-title-row">
+                <h3>Escudo Anti-Fingerprinting</h3>
+                <span class="pill-count">Privacidad local</span>
+              </div>
+              <p>Suaviza señales de huella digital (concurrencia de CPU, batería y canvas pequeño) sin afectar sitios ni multimedia.</p>
+            </div>
+            <button id="opt-toggle-fingerprint" class="switch" role="switch" aria-checked="true" aria-label="Activar escudo anti-fingerprinting"></button>
+          </div>
+
+          <div class="filter-card">
+            <div class="filter-card-info">
+              <div class="filter-title-row">
                 <h3>Escudo Anti-Fugas WebRTC</h3>
                 <span id="webrtc-status-pill" class="pill-count">0% CPU • Privacidad IP</span>
               </div>
@@ -344,6 +377,15 @@
 
           <ul id="whitelist-list" class="domain-list"></ul>
           <div id="whitelist-empty" class="empty-state">No hay sitios en la lista blanca todavía.</div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+          <div class="card-header">
+            <h2>Sitios en Modo Reparación (Smart Safe-Pause)</h2>
+            <span class="muted-note">Cosmética/scriptlets pausados · Malware y Phishing activos</span>
+          </div>
+          <ul id="repair-list" class="domain-list"></ul>
+          <div id="repair-empty" class="empty-state">Ningún sitio está usando Modo Reparación actualmente.</div>
         </div>
       </section>
 
@@ -421,24 +463,24 @@
       <section id="view-about" class="view">
         <div class="view-header">
           <div>
-            <h1>Acerca de NullAD Lite</h1>
+            <h1>Acerca de CryptAD</h1>
             <p class="view-subtitle">Bloqueador de publicidad, privacidad y seguridad web de bajo consumo.</p>
           </div>
         </div>
 
         <div class="card about-hero">
           <div class="about-hero-head">
-            <img src="../icons/icon48.png" alt="NullAD Lite" class="about-logo" />
+            <img src="../icons/icon128.png" alt="CryptAD" class="about-logo" />
             <div>
               <div class="about-title-row">
-                <h2>NullAD Lite</h2>
-                <span class="about-version-pill">v1.2.0</span>
+                <h2>CryptAD</h2>
+                <span class="about-version-pill">v2.0.0</span>
               </div>
               <p class="about-tagline">Protección web rápida y ligera para tu navegador</p>
             </div>
           </div>
           <p class="about-summary">
-            NullAD Lite protege tu navegación frente a anuncios intrusivos, ventanas emergentes, rastreadores en línea y sitios peligrosos. Combina el motor de filtrado nativo de Chromium en C++ con más de 80,000 reglas y escudos activos ligeros para mantener tus páginas limpias sin ralentizar tu equipo.
+            CryptAD protege tu navegación frente a anuncios intrusivos, ventanas emergentes, rastreadores en línea y sitios peligrosos. Combina el motor de filtrado nativo de Chromium en C++ con más de 80,000 reglas y escudos activos ligeros para mantener tus páginas limpias sin ralentizar tu equipo.
           </p>
         </div>
 
