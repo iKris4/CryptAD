@@ -1,5 +1,5 @@
 /**
- * CryptAD — Escudo Anti-ClickFix / Secuestro de Portapapeles (MAIN world)
+ * CrystAD — Escudo Anti-ClickFix / Secuestro de Portapapeles (MAIN world)
  * Intercepta intentos maliciosos de páginas web de copiar comandos ejecutables
  * (PowerShell, mshta, cmd, certutil, curl|sh) al portapapeles.
  */
@@ -28,19 +28,19 @@
     const clean = text.replace(/\s+/g, " ").trim();
     const preview = clean.length > 140 ? `${clean.slice(0, 140)}…` : clean;
     window.dispatchEvent(
-      new CustomEvent("cryptad-clipboard-blocked", {
+      new CustomEvent("crystad-clipboard-blocked", {
         detail: { preview, fullText: text }
       })
     );
   }
 
-  window.addEventListener("cryptad-config", (e) => {
+  window.addEventListener("crystad-config", (e) => {
     if (e.detail && typeof e.detail.clipboardGuard === "boolean") {
       guardActive = e.detail.clipboardGuard;
     }
   });
 
-  window.addEventListener("cryptad-clipboard-allow-once", (e) => {
+  window.addEventListener("crystad-clipboard-allow-once", (e) => {
     const text = e.detail?.text;
     if (typeof text === "string" && origWriteText && navigator.clipboard) {
       allowOnceText = text;
@@ -63,7 +63,7 @@
             }
             if (isMaliciousPayload(text)) {
               notifyBlocked(text);
-              return Promise.reject(new DOMException("Bloqueado por CryptAD (Anti-ClickFix)", "NotAllowedError"));
+              return Promise.reject(new DOMException("Bloqueado por CrystAD (Anti-ClickFix)", "NotAllowedError"));
             }
           }
           return origWriteText(text);

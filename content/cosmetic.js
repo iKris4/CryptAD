@@ -1,15 +1,15 @@
 /**
- * CryptAD — Efficient Cosmetic Filter & Throttled Dynamic Cleaner (document_start)
+ * CrystAD — Efficient Cosmetic Filter & Throttled Dynamic Cleaner (document_start)
  * 1. Inyecta hojas CSS ligeras en document_start sin bloquear el render.
  * 2. MutationObserver con debounce (180 ms) + requestIdleCallback para anuncios dinámicos.
  * 3. Respeta Smart Safe-Pause (cosmeticOff) y fallback de cookies bajo demanda.
  */
 
 (() => {
-  const STYLE_ID = "cryptad-cosmetic";
-  const SITE_STYLE_ID = "cryptad-cosmetic-site";
-  const ANTI_ADBLOCK_STYLE_ID = "cryptad-anti-adblock";
-  const COOKIE_FALLBACK_STYLE_ID = "cryptad-cookie-fallback";
+  const STYLE_ID = "crystad-cosmetic";
+  const SITE_STYLE_ID = "crystad-cosmetic-site";
+  const ANTI_ADBLOCK_STYLE_ID = "crystad-anti-adblock";
+  const COOKIE_FALLBACK_STYLE_ID = "crystad-cookie-fallback";
 
   let currentShouldHide = false;
   let currentAnnoyances = false;
@@ -284,8 +284,8 @@
 
   function hideDynamicNode(el) {
     if (!el || el.nodeType !== 1) return;
-    if (el.dataset && el.dataset.cryptadHidden === "1") return;
-    el.dataset.cryptadHidden = "1";
+    if (el.dataset && el.dataset.crystadHidden === "1") return;
+    el.dataset.crystadHidden = "1";
     el.style.setProperty("display", "none", "important");
     el.style.setProperty("visibility", "hidden", "important");
     el.style.setProperty("height", "0", "important");
@@ -430,7 +430,7 @@
 
   syncFromStorage(false);
 
-  window.addEventListener("cryptad-cookie-fallback", () => {
+  window.addEventListener("crystad-cookie-fallback", () => {
     cookieFallbackForced = true;
     syncFromStorage(false);
   });

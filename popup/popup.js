@@ -1,5 +1,5 @@
 /**
- * CryptAD — Minimal Active-Tab Popup Controller
+ * CrystAD — Minimal Active-Tab Popup Controller
  */
 
 (() => {
@@ -24,6 +24,10 @@
   const countAds = document.getElementById("count-ads");
   const countTrackers = document.getElementById("count-trackers");
   const malwareLockBadge = document.getElementById("malware-lock-badge");
+
+  const metricTotal = document.getElementById("metric-total");
+  const metricTrackers = document.getElementById("metric-trackers");
+  const metricSaved = document.getElementById("metric-saved");
 
   const btnElementPicker = document.getElementById("btn-element-picker");
   const btnRepairSite = document.getElementById("btn-repair-site");
@@ -233,6 +237,15 @@
 
     const adsTab = (currentTabSummary.ads || 0) + (currentTabSummary.streaming || 0) + (currentTabSummary.popunder || 0);
     const trackersTab = (currentTabSummary.trackers || 0) + (currentTabSummary.urlClean || 0);
+
+    if (metricTotal) metricTotal.textContent = String(currentTabSummary.total || 0);
+    if (metricTrackers) metricTrackers.textContent = String(trackersTab);
+    if (metricSaved) {
+      const b = Math.max(0, Number(currentTabSummary.savedBytes) || 0);
+      if (b >= 1024 * 1024) metricSaved.textContent = `${(b / (1024 * 1024)).toFixed(1)} MB`;
+      else if (b >= 1024) metricSaved.textContent = `${Math.round(b / 1024)} KB`;
+      else metricSaved.textContent = "0 KB";
+    }
 
     countAds.textContent = String(adsTab);
     countAds.hidden = adsTab === 0;

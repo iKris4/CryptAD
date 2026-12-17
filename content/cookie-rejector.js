@@ -1,5 +1,5 @@
 /**
- * CryptAD — Rechazo Automático Real de Banners de Cookies (ISOLATED world, document_idle)
+ * CrystAD — Rechazo Automático Real de Banners de Cookies (ISOLATED world, document_idle)
  * 1. Detecta CMPs conocidos (OneTrust, Cookiebot, Didomi, Quantcast, Funding Choices, Sourcepoint, CookieYes, Complianz).
  * 2. Respaldo heurístico multilingüe seguro dentro de diálogos de consentimiento.
  * 3. Restaura scroll bloqueado y emite fallback CSS solo si no existe botón de rechazo.
@@ -227,7 +227,7 @@
 
     fallbackTimer = setTimeout(() => {
       if (!handled && active && hasVisibleCmpBanner()) {
-        window.dispatchEvent(new CustomEvent("cryptad-cookie-fallback"));
+        window.dispatchEvent(new CustomEvent("crystad-cookie-fallback"));
         restoreScrollLock();
       }
     }, FALLBACK_DELAY_MS);

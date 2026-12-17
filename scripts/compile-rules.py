@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CryptAD — Compilador de reglas Declarative Net Request (MV3) y generador Firefox.
+CrystAD — Compilador de reglas Declarative Net Request (MV3) y generador Firefox.
 
 Convierte listas de filtrado estándar (EasyList, EasyList Spanish, uBlock Filters,
 uBlock Quick Fixes, Peter Lowe, HaGeZi, EasyPrivacy, URLHaus, Phishing Army) junto con
@@ -313,7 +313,7 @@ def fetch_source_lines(src: dict[str, Any], offline: bool, input_dir: Path | Non
 
     req = urllib.request.Request(
         src["url"],
-        headers={"User-Agent": "CryptAD-Compiler/2.0"},
+        headers={"User-Agent": "CrystAD-Compiler/2.0"},
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.read().decode("utf-8", errors="ignore").splitlines()
@@ -631,7 +631,7 @@ def generate_firefox_manifest(dry_run: bool = False) -> int:
 
     ff["browser_specific_settings"] = {
         "gecko": {
-            "id": "cryptad@local.extension",
+            "id": "crystad@local.extension",
             "strict_min_version": "128.0",
         }
     }
@@ -647,7 +647,7 @@ def generate_firefox_manifest(dry_run: bool = False) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Compilador DNR MV3 y generador Firefox para CryptAD")
+    parser = argparse.ArgumentParser(description="Compilador DNR MV3 y generador Firefox para CrystAD")
     parser.add_argument("--verify", action="store_true", help="Valida rules/*.json y rules/cosmetic-sites.json existentes")
     parser.add_argument("--offline", action="store_true", help="Compila desde archivos locales sin usar red")
     parser.add_argument("--input-dir", type=Path, default=None, help="Directorio con listas locales para modo --offline")

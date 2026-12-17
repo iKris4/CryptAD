@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
 Valida la integridad estructural, reglas DNR, cosmetic-sites, referencias DOM/JS,
-mensajería y balance sintáctico de todos los archivos de CryptAD.
+mensajería y balance sintáctico de todos los archivos de CrystAD.
 #>
 
 $ErrorActionPreference = "Stop"
@@ -16,7 +16,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
-public static class CryptADValidator {
+public static class CrystADValidator {
   private static readonly HashSet<string> ValidActionTypes = new HashSet<string>(StringComparer.Ordinal) {
     "block", "redirect", "allow", "upgradeScheme", "modifyHeaders", "allowAllRequests"
   };
@@ -325,7 +325,7 @@ public static class CryptADValidator {
 '@
 
 Add-Type -TypeDefinition $CSharpValidator -ReferencedAssemblies @("System.Web.Extensions")
-$errors = [CryptADValidator]::ValidateAll($RootDir)
+$errors = [CrystADValidator]::ValidateAll($RootDir)
 
 if ($errors.Count -gt 0) {
   Write-Host "`nVALIDATION FAILED ($($errors.Count) errors):" -ForegroundColor Red

@@ -1,5 +1,5 @@
 /**
- * CryptAD — Escudo Anti-Popunder y Proxy First-Party (MAIN world)
+ * CrystAD — Escudo Anti-Popunder y Proxy First-Party (MAIN world)
  * 1. Bloquea scripts inyectados dinámicamente con firma de proxy anti-adblock o cargadores de banners.
  * 2. Intercepta fetch/XHR hacia prefijos data-origin y hosts bloqueados con sobrecarga mínima.
  * 3. Bloquea popunders (window.open) dirigidos a redireccionadores conocidos o disparados sin clic intencional.
@@ -122,7 +122,7 @@
 
   function reportPopunderBlocked(host) {
     window.dispatchEvent(
-      new CustomEvent("cryptad-popunder-blocked", {
+      new CustomEvent("crystad-popunder-blocked", {
         detail: { host: host || location.hostname }
       })
     );
@@ -167,7 +167,7 @@
     return Boolean(el.closest(INTERACTIVE_SELECTOR));
   }
 
-  window.addEventListener("cryptad-config", (e) => {
+  window.addEventListener("crystad-config", (e) => {
     if (!e.detail) return;
     if (typeof e.detail.popunderGuard === "boolean") {
       guardActive = e.detail.popunderGuard;

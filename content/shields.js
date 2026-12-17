@@ -1,5 +1,5 @@
 /**
- * CryptAD — Escudos Activos en Página (ISOLATED world)
+ * CrystAD — Escudos Activos en Página (ISOLATED world)
  * 1. Puente de configuración y alertas visuales para Anti-ClickFix (Shadow DOM).
  * 2. Detector heurístico bajo demanda (solo en hover) de botones de descarga falsos y capas invisibles.
  */
@@ -119,7 +119,7 @@
         };
 
         window.dispatchEvent(
-          new CustomEvent("cryptad-config", {
+          new CustomEvent("crystad-config", {
             detail: {
               enabled: active,
               clipboardGuard: shieldsConfig.clipboardGuard,
@@ -180,7 +180,7 @@
     if (toastTimer) clearTimeout(toastTimer);
 
     toastHost = document.createElement("div");
-    toastHost.id = "cryptad-toast-host";
+    toastHost.id = "crystad-toast-host";
     toastHost.style.cssText =
       "position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;font-family:Inter,system-ui,sans-serif;";
 
@@ -256,7 +256,7 @@
         }
       </style>
       <div class="box" role="alert">
-        <div class="head"><span class="dot"></span>CryptAD bloqueó un intento de ClickFix</div>
+        <div class="head"><span class="dot"></span>CrystAD bloqueó un intento de ClickFix</div>
         <div class="desc">Esta página intentó copiar silenciosamente un comando ejecutable a tu portapapeles:</div>
         <div class="code" id="preview"></div>
         <div class="actions">
@@ -273,7 +273,7 @@
     });
     shadow.getElementById("allow").addEventListener("click", () => {
       window.dispatchEvent(
-        new CustomEvent("cryptad-clipboard-allow-once", {
+        new CustomEvent("crystad-clipboard-allow-once", {
           detail: { text: fullText }
         })
       );
@@ -288,7 +288,7 @@
     }, 12000);
   }
 
-  window.addEventListener("cryptad-clipboard-blocked", (e) => {
+  window.addEventListener("crystad-clipboard-blocked", (e) => {
     const preview = e.detail?.preview || "";
     const fullText = e.detail?.fullText || "";
     showClickFixToast(preview, fullText);
@@ -299,7 +299,7 @@
     });
   });
 
-  window.addEventListener("cryptad-streaming-blocked", (e) => {
+  window.addEventListener("crystad-streaming-blocked", (e) => {
     chrome.runtime.sendMessage({
       type: "RECORD_SHIELD_EVENT",
       category: "streaming",
@@ -307,7 +307,7 @@
     });
   });
 
-  window.addEventListener("cryptad-popunder-blocked", (e) => {
+  window.addEventListener("crystad-popunder-blocked", (e) => {
     chrome.runtime.sendMessage({
       type: "RECORD_SHIELD_EVENT",
       category: "popunder",
@@ -328,7 +328,7 @@
   function ensureTooltip() {
     if (tooltipHost && document.documentElement.contains(tooltipHost)) return;
     tooltipHost = document.createElement("div");
-    tooltipHost.id = "cryptad-hover-tip";
+    tooltipHost.id = "crystad-hover-tip";
     tooltipHost.style.cssText =
       "position:fixed;top:0;left:0;z-index:2147483646;pointer-events:none;display:none;";
     const shadow = tooltipHost.attachShadow({ mode: "closed" });
@@ -416,7 +416,7 @@
       if (isLarge && isClickable && isTransparent) {
         return {
           el: target,
-          reason: "⚠ CryptAD: Capa invisible detectada (posible anuncio oculto)"
+          reason: "⚠ CrystAD: Capa invisible detectada (posible anuncio oculto)"
         };
       }
     }
@@ -852,7 +852,7 @@
     const official = finding.brand.officialDomains[0];
 
     phishingBannerHost = document.createElement("div");
-    phishingBannerHost.id = "cryptad-phishing-banner";
+    phishingBannerHost.id = "crystad-phishing-banner";
     phishingBannerHost.style.cssText =
       "position:fixed;inset:0;z-index:2147483647;background:rgba(6,8,15,0.96);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Inter,system-ui,sans-serif;";
 
@@ -949,7 +949,7 @@
     `;
 
     shadow.getElementById("reason").textContent =
-      `${finding.reason}. CryptAD detuvo la visualización para proteger tus credenciales.`;
+      `${finding.reason}. CrystAD detuvo la visualización para proteger tus credenciales.`;
     shadow.getElementById("cur-host").textContent = host;
     if (finding.decodedHost && finding.decodedHost !== host) {
       shadow.getElementById("decoded-row").hidden = false;
@@ -968,7 +968,7 @@
 
     shadow.getElementById("btn-continue").addEventListener("click", () => {
       try {
-        sessionStorage.setItem(`cryptad_phishing_dismissed_${host}`, "1");
+        sessionStorage.setItem(`crystad_phishing_dismissed_${host}`, "1");
       } catch {
         // Ignorar si sessionStorage está restringido
       }
@@ -983,7 +983,7 @@
 
     const host = location.hostname;
     try {
-      if (sessionStorage.getItem(`cryptad_phishing_dismissed_${host}`) === "1") {
+      if (sessionStorage.getItem(`crystad_phishing_dismissed_${host}`) === "1") {
         phishingChecked = true;
         return;
       }
@@ -1017,7 +1017,7 @@
     const host = location.hostname;
     let dismissed = false;
     try {
-      dismissed = sessionStorage.getItem(`cryptad_phishing_dismissed_${host}`) === "1";
+      dismissed = sessionStorage.getItem(`crystad_phishing_dismissed_${host}`) === "1";
     } catch {
       dismissed = false;
     }
@@ -1198,7 +1198,7 @@
     if (zapUndoToastTimer) clearTimeout(zapUndoToastTimer);
 
     zapUndoToastHost = document.createElement("div");
-    zapUndoToastHost.id = "cryptad-zap-undo-host";
+    zapUndoToastHost.id = "crystad-zap-undo-host";
     zapUndoToastHost.style.cssText =
       "position:fixed;bottom:18px;right:18px;z-index:2147483647;font-family:Inter,system-ui,sans-serif;";
 
@@ -1259,7 +1259,7 @@
     pickerLocked = false;
 
     pickerHost = document.createElement("div");
-    pickerHost.id = "cryptad-picker-host";
+    pickerHost.id = "crystad-picker-host";
     pickerHost.style.cssText =
       "position:fixed;inset:0;z-index:2147483647;pointer-events:none;font-family:Inter,system-ui,sans-serif;";
 
@@ -1346,7 +1346,7 @@
       <div class="hl" id="hl"></div>
       <div class="bar" id="bar" hidden>
         <div class="title">
-          <span>Selector Visual — CryptAD</span>
+          <span>Selector Visual — CrystAD</span>
           <span class="hint">ESC para cancelar</span>
         </div>
         <input type="text" id="sel" aria-label="Selector CSS" />

@@ -1,5 +1,5 @@
 /**
- * CryptAD — Escudo Streaming para Twitch (MAIN world)
+ * CrystAD — Escudo Streaming para Twitch (MAIN world)
  * 1. Limpia banners display (Amazon/Twitch) y tarjetas patrocinadas en el directorio sin falsos positivos.
  * 2. Neutraliza marcadores de anuncios SSAI en playlists HLS (.m3u8) y envuelve Workers de reproducción.
  */
@@ -17,13 +17,13 @@
 
   function reportBlocked(kind) {
     window.dispatchEvent(
-      new CustomEvent("cryptad-streaming-blocked", {
+      new CustomEvent("crystad-streaming-blocked", {
         detail: { site: "twitch.tv", kind }
       })
     );
   }
 
-  window.addEventListener("cryptad-config", (e) => {
+  window.addEventListener("crystad-config", (e) => {
     if (e.detail && typeof e.detail.streamingShield === "boolean") {
       shieldActive = e.detail.streamingShield;
       if (shieldActive) {

@@ -1,5 +1,5 @@
 /**
- * CryptAD — Options Dashboard Controller
+ * CrystAD — Options Dashboard Controller
  */
 
 (() => {
@@ -630,7 +630,7 @@
   btnExport.addEventListener("click", () => {
     if (!currentState) return;
     const exportPayload = {
-      app: "CryptAD",
+      app: "CrystAD",
       version: "2.0.0",
       exportedAt: new Date().toISOString(),
       enabled: currentState.enabled,
@@ -654,7 +654,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "cryptad-config.json";
+    a.download = "crystad-config.json";
     a.click();
     URL.revokeObjectURL(url);
     showFeedback(backupFeedback, "Configuración exportada correctamente.");

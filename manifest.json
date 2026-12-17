@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "CryptAD — Bloqueador de Publicidad y Malware",
-  "short_name": "CryptAD",
+  "name": "CrystAD — Bloqueador de Publicidad y Malware",
+  "short_name": "CrystAD",
   "version": "2.0.0",
   "description": "Bloqueador ultraligero multicapa de publicidad, rastreadores, malware, phishing homográfico, cookies y anti-adblock con motor nativo Manifest V3.",
   "permissions": [
@@ -18,7 +18,7 @@
   ],
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "CryptAD — Protección Activa",
+    "default_title": "CrystAD — Protección Activa",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

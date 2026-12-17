@@ -1,5 +1,5 @@
 /**
- * CryptAD — Capa 4: Defuser Anti-Adblock, Cryptojacking & Anti-Fingerprinting (MAIN world)
+ * CrystAD — Capa 4: Defuser Anti-Adblock, Cryptojacking & Anti-Fingerprinting (MAIN world)
  * Scriptlets modulares ligeros sin sobrecarga sobre páginas legítimas.
  */
 
@@ -7,7 +7,7 @@
   let defuserActive = true;
   let fingerprintActive = true;
 
-  window.addEventListener("cryptad-config", (e) => {
+  window.addEventListener("crystad-config", (e) => {
     if (!e.detail) return;
     if (typeof e.detail.defuser === "boolean") {
       defuserActive = e.detail.defuser;
@@ -148,7 +148,7 @@
         construct(target, args, newTarget) {
           const scriptUrl = typeof args[0] === "string" ? args[0] : String(args[0] || "");
           if (defuserActive && MINER_WORKER_RX.test(scriptUrl)) {
-            throw new DOMException("Cryptominer Worker bloqueado por CryptAD", "SecurityError");
+            throw new DOMException("Cryptominer Worker bloqueado por CrystAD", "SecurityError");
           }
           return Reflect.construct(target, args, newTarget);
         }

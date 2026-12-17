@@ -1,5 +1,5 @@
 /**
- * CryptAD — Background Service Worker (Manifest V3)
+ * CrystAD — Background Service Worker (Manifest V3)
  * Motor nativo declarativeNetRequest, pausa temporal con chrome.alarms,
  * limpiador de URLs, telemetría diferida y registro de escudos activos.
  */
@@ -26,7 +26,7 @@ const LIVE_TRACKERS_MAX = 500;
 const MAX_RECENT_ITEMS = 50;
 const FLUSH_DELAY_MS = 1500;
 const ALARM_PREFIX = "whitelist_expire_";
-const AUTO_UPDATE_ALARM = "cryptad_auto_update_filters";
+const AUTO_UPDATE_ALARM = "crystad_auto_update_filters";
 
 const FEATURE_FLAGS = [
   "cosmeticEnabled",
@@ -625,7 +625,7 @@ async function syncDNR(state) {
   });
 
   await chrome.action.setTitle({
-    title: state.enabled ? "CryptAD — Protección Activa" : "CryptAD — Protección Pausada"
+    title: state.enabled ? "CrystAD — Protección Activa" : "CrystAD — Protección Pausada"
   });
 }
 
@@ -651,7 +651,7 @@ async function syncWebRTCPrivacy(state) {
     return {
       ok: false,
       status,
-      reason: "Permiso 'privacy' no activo. Recarga CryptAD en chrome://extensions."
+      reason: "Permiso 'privacy' no activo. Recarga CrystAD en chrome://extensions."
     };
   }
   if (status.levelOfControl === "controlled_by_other_extensions") {

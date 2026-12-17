@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CryptAD</title>
+  <title>CrystAD</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body data-status="active">
@@ -11,12 +11,10 @@
     <!-- Top Header -->
     <header class="header">
       <div class="brand">
-        <div class="brand-logo-wrap">
-          <img src="../icons/icon128.png" alt="CryptAD" class="brand-logo" />
-        </div>
+        <img src="../icons/icon128.png" alt="CrystAD" class="brand-logo" />
         <div class="brand-text">
-          <span class="brand-name">CryptAD</span>
-          <span class="brand-badge">Shield</span>
+          <span class="brand-name">CrystAD</span>
+          <span class="brand-badge">v2.0</span>
         </div>
       </div>
 
@@ -25,7 +23,7 @@
         class="power-icon-btn"
         type="button"
         title="Desactivar o activar la extensión globalmente"
-        aria-label="Interruptor global de CryptAD"
+        aria-label="Interruptor global de CrystAD"
         aria-pressed="true"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -64,6 +62,21 @@
         <button class="pause-opt" data-mode="15m" type="button">15 min</button>
         <button class="pause-opt" data-mode="tab" type="button">Esta pestaña</button>
         <button class="pause-opt" data-mode="permanent" type="button">Siempre</button>
+      </div>
+
+      <div class="hero-metrics" aria-label="Resumen de la pestaña">
+        <div class="metric-cell">
+          <span id="metric-total" class="metric-value">0</span>
+          <span class="metric-label">Bloqueados</span>
+        </div>
+        <div class="metric-cell">
+          <span id="metric-trackers" class="metric-value">0</span>
+          <span class="metric-label">Rastreadores</span>
+        </div>
+        <div class="metric-cell">
+          <span id="metric-saved" class="metric-value">0 KB</span>
+          <span class="metric-label">Ahorrados</span>
+        </div>
       </div>
     </section>
 

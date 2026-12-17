@@ -1,5 +1,5 @@
 /**
- * CryptAD — Escudo Streaming para YouTube (MAIN world)
+ * CrystAD — Escudo Streaming para YouTube (MAIN world)
  * 1. Poda adPlacements, playerAds y adSlots de respuestas player/next y ytInitialPlayerResponse.
  * 2. Auto-skip y silencio instantáneo de respaldo si un anuncio logra mostrarse en el reproductor.
  */
@@ -17,7 +17,7 @@
     if (now - lastReportAt < 1500) return;
     lastReportAt = now;
     window.dispatchEvent(
-      new CustomEvent("cryptad-streaming-blocked", {
+      new CustomEvent("crystad-streaming-blocked", {
         detail: { site: "youtube.com", kind }
       })
     );
@@ -38,7 +38,7 @@
     return pruned;
   }
 
-  window.addEventListener("cryptad-config", (e) => {
+  window.addEventListener("crystad-config", (e) => {
     if (e.detail && typeof e.detail.streamingShield === "boolean") {
       shieldActive = e.detail.streamingShield;
     }

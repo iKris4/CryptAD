@@ -1,6 +1,6 @@
-# CryptAD — Bloqueador Multicapa de Publicidad, Rastreadores y Malware (v2.0.0)
+# CrystAD — Bloqueador Multicapa de Publicidad, Rastreadores y Malware (v2.0.0)
 
-**CryptAD** es una extensión de navegador ultraligera construida sobre **Manifest V3** (con manifiesto paralelo generado para **Firefox MV3**), diseñada por capas para minimizar el uso de RAM y CPU manteniendo privacidad estricta (cero telemetría).
+**CrystAD** es una extensión de navegador ultraligera construida sobre **Manifest V3** (con manifiesto paralelo generado para **Firefox MV3**), diseñada por capas para minimizar el uso de RAM y CPU manteniendo privacidad estricta (cero telemetría).
 
 ## Arquitectura por 4 capas
 
