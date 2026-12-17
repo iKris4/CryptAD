@@ -50,6 +50,8 @@
     malware: "Malware",
     phishing: "Phishing",
     clickfix: "ClickFix",
+    fingerprint: "Huella",
+    miner: "Minero",
     custom: "Regla"
   };
 
@@ -120,8 +122,8 @@
       return "Sin bloqueos en esta página";
     }
     const adsCount = (summary.ads || 0) + (summary.streaming || 0) + (summary.popunder || 0);
-    const trackersCount = (summary.trackers || 0) + (summary.urlClean || 0);
-    const threatsCount = (summary.malware || 0) + (summary.phishing || 0) + (summary.clickfix || 0);
+    const trackersCount = (summary.trackers || 0) + (summary.urlClean || 0) + (summary.fingerprint || 0);
+    const threatsCount = (summary.malware || 0) + (summary.phishing || 0) + (summary.clickfix || 0) + (summary.miner || 0);
     const cookiesCount = summary.cookies || 0;
 
     const parts = [];
@@ -202,7 +204,87 @@
     return { code: "active", label: "Protegido" };
   }
 
-  function render(state, tabSummary) {
+  function renderPrivacy(privacy) {
+    const card = document.getElementById("privacy-card");
+    if (!card) return;
+    if (!privacy || !activeDomain) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    card.setAttribute("data-grade", privacy.grade);
+    document.getElementById("privacy-grade").textContent = privacy.grade;
+    document.getElementById("privacy-score").textContent = `${privacy.score}/100`;
+    const list = document.getElementById("privacy-factors");
+    list.textContent = "";
+    const factors = privacy.factors.length
+      ? privacy.factors
+      : [{ label: "Sin señales de rastreo", delta: 0, detail: "No se detectó seguimiento ni amenazas en esta página." }];
+    for (const f of factors) {
+      const li = document.createElement("li");
+      const strong = document.createElement("strong");
+      strong.textContent = f.delta ? `${f.label} (${f.delta})` : f.label;
+      li.append(strong, document.createTextNode(` — ${f.detail}`));
+      list.appendChild(li);
+    }
+  }
+
+  let currentPrivacy = null;
+  let currentModules = [];
+
+  function renderModules(modules, globalEnabled) {
+    const summaryEl = document.getElementById("modules-summary-text");
+    const listEl = document.getElementById("modules-list");
+    if (!summaryEl || !listEl) return;
+    const items = (modules || []).filter((m) => m && m.flag);
+    const activeCount = globalEnabled ? items.filter((m) => m.enabled).length : 0;
+    summaryEl.textContent = `Módulos de la suite (${activeCount}/${items.length} activos)`;
+    listEl.textContent = "";
+    for (const mod of items) {
+      const li = document.createElement("li");
+      li.className = "module-item";
+      const meta = document.createElement("div");
+      meta.className = "module-meta";
+      const name = document.createElement("span");
+      name.className = "module-name";
+      name.textContent = mod.label;
+      meta.appendChild(name);
+
+      const sw = document.createElement("button");
+      sw.className = "switch switch-sm";
+      sw.type = "button";
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-label", mod.label);
+      setSwitchState(sw, Boolean(mod.enabled), !globalEnabled);
+      sw.addEventListener("click", async () => {
+        if (!currentState?.enabled) return;
+        const nextVal = !mod.enabled;
+        const res = await sendMessage({ type: "SET_FEATURE_FLAG", key: mod.flag, enabled: nextVal });
+        if (res.ok && res.state) {
+          render(res.state, currentTabSummary, currentPrivacy, res.modules || currentModules);
+        }
+      });
+
+      li.append(meta, sw);
+      listEl.appendChild(li);
+    }
+  }
+
+  const btnModulesToggle = document.getElementById("btn-modules-toggle");
+  const modulesDrawer = document.getElementById("modules-drawer");
+  if (btnModulesToggle && modulesDrawer) {
+    btnModulesToggle.addEventListener("click", () => {
+      const open = modulesDrawer.hidden;
+      modulesDrawer.hidden = !open;
+      btnModulesToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+
+  function render(state, tabSummary, privacy, modules) {
+    if (privacy !== undefined) currentPrivacy = privacy;
+    if (Array.isArray(modules)) currentModules = modules;
+    renderPrivacy(currentPrivacy);
+    renderModules(currentModules, Boolean(state?.enabled));
     currentState = state;
     currentTabSummary = tabSummary || { total: 0, domains: [] };
 
@@ -270,7 +352,7 @@
   async function refreshState() {
     const res = await sendMessage({ type: "GET_STATE", tabId: activeTabId });
     if (res.ok && res.state) {
-      render(res.state, res.tabSummary);
+      render(res.state, res.tabSummary, res.privacy || null, res.modules || []);
     }
   }
 

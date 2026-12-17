@@ -95,6 +95,8 @@
         "streamingShieldEnabled",
         "defuserEnabled",
         "fingerprintGuardEnabled",
+        "fingerprintMode",
+        "emergingThreatGuardEnabled",
         "whitelist",
         "siteRepairs"
       ],
@@ -106,6 +108,7 @@
 
         // En Modo Reparación, los escudos de seguridad (phishing, clickfix, botones falsos) permanecen activos.
         const securityActive = data.enabled !== false && (!paused || Boolean(repair));
+        const fingerprintMode = data.fingerprintMode === "strict" ? "strict" : "standard";
 
         shieldsConfig = {
           enabled: active,
@@ -115,7 +118,9 @@
           streamingShield: active && !scriptletsPaused && data.streamingShieldEnabled !== false,
           popunderGuard: active && !scriptletsPaused,
           defuser: active && !scriptletsPaused && data.defuserEnabled !== false,
-          fingerprintGuard: active && !scriptletsPaused && data.fingerprintGuardEnabled !== false
+          fingerprintGuard: active && !scriptletsPaused && data.fingerprintGuardEnabled !== false,
+          fingerprintMode,
+          emergingThreatGuard: securityActive && data.emergingThreatGuardEnabled !== false
         };
 
         window.dispatchEvent(
@@ -126,7 +131,9 @@
               streamingShield: shieldsConfig.streamingShield,
               popunderGuard: shieldsConfig.popunderGuard,
               defuser: shieldsConfig.defuser,
-              fingerprintGuard: shieldsConfig.fingerprintGuard
+              fingerprintGuard: shieldsConfig.fingerprintGuard,
+              fingerprintMode: shieldsConfig.fingerprintMode,
+              emergingThreatGuard: shieldsConfig.emergingThreatGuard
             }
           })
         );
@@ -161,6 +168,8 @@
       changes.streamingShieldEnabled ||
       changes.defuserEnabled ||
       changes.fingerprintGuardEnabled ||
+      changes.fingerprintMode ||
+      changes.emergingThreatGuardEnabled ||
       changes.whitelist ||
       changes.siteRepairs
     ) {
@@ -312,6 +321,23 @@
       type: "RECORD_SHIELD_EVENT",
       category: "popunder",
       domain: e.detail?.host || location.hostname
+    });
+  });
+
+  window.addEventListener("crystad-fingerprint-blocked", () => {
+    chrome.runtime.sendMessage({
+      type: "RECORD_SHIELD_EVENT",
+      category: "fingerprint",
+      domain: location.hostname
+    });
+  });
+
+  window.addEventListener("crystad-miner-detected", (e) => {
+    chrome.runtime.sendMessage({
+      type: "RECORD_SHIELD_EVENT",
+      category: "miner",
+      domain: location.hostname,
+      detail: e.detail?.kind || ""
     });
   });
 

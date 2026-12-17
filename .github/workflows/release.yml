@@ -1,0 +1,30 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validar
+        run: |
+          node tools/check-extension.mjs
+          node --test tests/
+      - name: Comprobar que la etiqueta coincide con la versión del manifest
+        run: |
+          V=$(node -p "require('./manifest.json').version")
+          test "v$V" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} != manifest v$V"; exit 1; }
+      - run: node tools/package.mjs
+      - name: Crear GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/*.zip --generate-notes
+      # Publicación en tiendas (opcional): añadir aquí los pasos con las APIs de Chrome Web Store / AMO / Edge
+      # usando secretos del repositorio. Se dejan fuera hasta tener las credenciales.

@@ -1,0 +1,39 @@
+name: Listas firmadas (diario)
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: lists
+  cancel-in-progress: false
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Descargar lista anterior (guarda anti-envenenamiento)
+        run: |
+          mkdir -p dist/lists
+          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/lists-latest/lists.json.gz" -o prev.gz \
+            && gunzip -c prev.gz > dist/lists/lists.prev.json || echo "Sin versión previa"
+      - name: Compilar y firmar listas
+        env:
+          CRYSTAD_SIGNING_KEY: ${{ secrets.CRYSTAD_SIGNING_KEY }}
+        run: |
+          test -n "$CRYSTAD_SIGNING_KEY" || { echo "Falta el secreto CRYSTAD_SIGNING_KEY"; exit 1; }
+          node tools/build-lists.mjs
+      - name: Verificar firma con la clave pública incrustada en la extensión
+        run: node --test tests/
+      - name: Publicar en el release lists-latest
+        run: |
+          gh release view lists-latest >/dev/null 2>&1 || \
+            gh release create lists-latest --title "Listas firmadas (última)" --notes "Artefactos generados automáticamente. No editar."
+          gh release upload lists-latest dist/lists/manifest.json dist/lists/lists.json.gz --clobber

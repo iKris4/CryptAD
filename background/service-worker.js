@@ -4,6 +4,11 @@
  * limpiador de URLs, telemetría diferida y registro de escudos activos.
  */
 
+// Actualizador de listas firmadas (Chrome: importScripts; Firefox: se carga vía background.scripts)
+if (typeof importScripts === "function") {
+  importScripts("updater.js", "privacy-score.js", "modules.js");
+}
+
 const STATIC_RULESETS = [
   "ruleset_ads",
   "ruleset_malware",
@@ -38,6 +43,7 @@ const FEATURE_FLAGS = [
   "clipboardGuardEnabled",
   "fakeButtonGuardEnabled",
   "phishingGuardEnabled",
+  "emergingThreatGuardEnabled",
   "webrtcProtectionEnabled"
 ];
 
@@ -54,10 +60,12 @@ const DEFAULT_STATE = {
   cookieAutoRejectEnabled: true,
   defuserEnabled: true,
   fingerprintGuardEnabled: true,
+  fingerprintMode: "standard",
   streamingShieldEnabled: true,
   clipboardGuardEnabled: true,
   fakeButtonGuardEnabled: true,
   phishingGuardEnabled: true,
+  emergingThreatGuardEnabled: true,
   webrtcProtectionEnabled: false,
   whitelist: [], // Array<{ domain, mode: 'permanent'|'15m'|'1h'|'tab', expiresAt: number|null, tabId: number|null }>
   siteRepairs: {}, // Record<string, { cosmeticOff: boolean, scriptletsOff: boolean, cookiesOff: boolean, updatedAt: number }>
@@ -81,6 +89,8 @@ const DEFAULT_STATE = {
     phishing: 0,
     streaming: 0,
     popunder: 0,
+    fingerprint: 0,
+    miner: 0,
     custom: 0
   },
   recentBlocked: []
@@ -106,10 +116,15 @@ const EVENT_IMPACT_WEIGHTS = {
   cookies: { bytes: 14 * 1024, ms: 15 },
   urlClean: { bytes: 2 * 1024, ms: 5 },
   clickfix: { bytes: 24 * 1024, ms: 20 },
-  phishing: { bytes: 80 * 1024, ms: 40 }
+  phishing: { bytes: 80 * 1024, ms: 40 },
+  fingerprint: { bytes: 4 * 1024, ms: 8 },
+  miner: { bytes: 120 * 1024, ms: 95 }
 };
 
+const STATE_KEYS = Object.keys(DEFAULT_STATE);
 const tabMetrics = new Map();
+const tabMatchedWatermark = new Map();
+const HAS_DEBUG_FEEDBACK = Boolean(chrome.declarativeNetRequest.onRuleMatchedDebug);
 
 let pendingStats = {
   total: 0,
@@ -122,6 +137,8 @@ let pendingStats = {
   phishing: 0,
   streaming: 0,
   popunder: 0,
+  fingerprint: 0,
+  miner: 0,
   custom: 0
 };
 let pendingRecent = [];
@@ -299,6 +316,8 @@ function createEmptyTabMetrics() {
     phishing: 0,
     streaming: 0,
     popunder: 0,
+    fingerprint: 0,
+    miner: 0,
     custom: 0,
     savedBytes: 0,
     rawSavedMs: 0,
@@ -353,6 +372,8 @@ function serializeTabMetrics(metrics) {
       phishing: 0,
       streaming: 0,
       popunder: 0,
+      fingerprint: 0,
+      miner: 0,
       custom: 0,
       savedBytes: 0,
       savedMs: 0,
@@ -374,6 +395,8 @@ function serializeTabMetrics(metrics) {
     phishing: metrics.phishing,
     streaming: metrics.streaming,
     popunder: metrics.popunder,
+    fingerprint: metrics.fingerprint || 0,
+    miner: metrics.miner || 0,
     custom: metrics.custom,
     savedBytes: metrics.savedBytes,
     savedMs: Math.round(metrics.rawSavedMs * 0.45),
@@ -406,7 +429,8 @@ function normalizeCustomCosmeticMap(rawMap) {
 }
 
 async function getState() {
-  const stored = await chrome.storage.local.get(null);
+  // Solo las claves de estado: evita cargar listas grandes (signedLists, liveRules, caché cosmética) en cada llamada
+  const stored = await chrome.storage.local.get(STATE_KEYS);
   return {
     enabled: typeof stored.enabled === "boolean" ? stored.enabled : DEFAULT_STATE.enabled,
     rulesets: {
@@ -427,6 +451,7 @@ async function getState() {
       typeof stored.fingerprintGuardEnabled === "boolean"
         ? stored.fingerprintGuardEnabled
         : DEFAULT_STATE.fingerprintGuardEnabled,
+    fingerprintMode: stored.fingerprintMode === "strict" ? "strict" : "standard",
     streamingShieldEnabled:
       typeof stored.streamingShieldEnabled === "boolean"
         ? stored.streamingShieldEnabled
@@ -443,6 +468,10 @@ async function getState() {
       typeof stored.phishingGuardEnabled === "boolean"
         ? stored.phishingGuardEnabled
         : DEFAULT_STATE.phishingGuardEnabled,
+    emergingThreatGuardEnabled:
+      typeof stored.emergingThreatGuardEnabled === "boolean"
+        ? stored.emergingThreatGuardEnabled
+        : DEFAULT_STATE.emergingThreatGuardEnabled,
     webrtcProtectionEnabled:
       typeof stored.webrtcProtectionEnabled === "boolean"
         ? stored.webrtcProtectionEnabled
@@ -514,6 +543,98 @@ async function pruneExpiredWhitelist(state) {
   return false;
 }
 
+/** Comparación canónica (claves ordenadas) para detectar reglas realmente modificadas. */
+function canonicalRule(rule) {
+  const sortKeys = (v) => {
+    if (Array.isArray(v)) return v.map(sortKeys);
+    if (v && typeof v === "object") {
+      return Object.keys(v).sort().reduce((o, k) => ((o[k] = sortKeys(v[k])), o), {});
+    }
+    return v;
+  };
+  return JSON.stringify(sortKeys(rule));
+}
+
+function diffRules(existing, desired) {
+  const existingMap = new Map(existing.map((r) => [r.id, canonicalRule(r)]));
+  const desiredIds = new Set(desired.map((r) => r.id));
+  const removeRuleIds = existing.filter((r) => !desiredIds.has(r.id)).map((r) => r.id);
+  const addRules = [];
+  for (const rule of desired) {
+    const prev = existingMap.get(rule.id);
+    if (prev === undefined) {
+      addRules.push(rule);
+    } else if (prev !== canonicalRule(rule)) {
+      removeRuleIds.push(rule.id);
+      addRules.push(rule);
+    }
+  }
+  return { removeRuleIds, addRules };
+}
+
+/**
+ * Reglas dinámicas incrementales: solo se tocan las que cambian (una única llamada atómica).
+ * Si se supera el límite del navegador, se descartan categorías de listas firmadas de menor valor.
+ */
+async function applyDynamicRulesDiff(existing, baseRules, signedLists, skipCategories) {
+  const dropped = [];
+  const drop = new Set();
+  for (let attempt = 0; attempt <= SIGNED_DROP_ORDER.length; attempt++) {
+    const skip = [...skipCategories, ...drop];
+    const desired = [...baseRules, ...(signedLists ? buildSignedListRules(signedLists, skip) : [])];
+    const { removeRuleIds, addRules } = diffRules(existing, desired);
+    if (removeRuleIds.length === 0 && addRules.length === 0) {
+      return { dropped, count: desired.length };
+    }
+    try {
+      await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
+      return { dropped, count: desired.length };
+    } catch (err) {
+      const next = SIGNED_DROP_ORDER.find((c) => !drop.has(c) && !skipCategories.includes(c));
+      if (!signedLists || !next) throw err;
+      drop.add(next);
+      dropped.push(next);
+    }
+  }
+  return { dropped, count: 0 };
+}
+
+async function applySessionRulesDiff(existing, desired) {
+  const { removeRuleIds, addRules } = diffRules(existing, desired);
+  if (removeRuleIds.length === 0 && addRules.length === 0) return;
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules });
+}
+
+/**
+ * Activa rulesets estáticos respetando el presupuesto global del navegador.
+ * Si el conjunto completo no cabe, activa uno a uno por prioridad (malware > trackers > ads) y registra los fallidos.
+ */
+async function applyEnabledRulesets(enableRulesetIds, disableRulesetIds) {
+  const status = { failedRulesets: [], availableStaticRules: null };
+  try {
+    await chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds, disableRulesetIds });
+  } catch {
+    if (disableRulesetIds.length) {
+      await chrome.declarativeNetRequest.updateEnabledRulesets({ disableRulesetIds }).catch(() => {});
+    }
+    const priority = ["ruleset_url_cleaner", "ruleset_malware", "ruleset_trackers", "ruleset_ads"];
+    const ordered = [...enableRulesetIds].sort((a, b) => priority.indexOf(a) - priority.indexOf(b));
+    for (const id of ordered) {
+      try {
+        await chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds: [id] });
+      } catch {
+        status.failedRulesets.push(id);
+      }
+    }
+  }
+  try {
+    status.availableStaticRules = await chrome.declarativeNetRequest.getAvailableStaticRuleCount();
+  } catch {
+    // API no disponible
+  }
+  return status;
+}
+
 async function syncDNR(state) {
   const enableRulesetIds = [];
   const disableRulesetIds = [];
@@ -526,18 +647,14 @@ async function syncDNR(state) {
     }
   }
 
-  await chrome.declarativeNetRequest.updateEnabledRulesets({
-    enableRulesetIds,
-    disableRulesetIds
-  });
+  const dnrStatus = await applyEnabledRulesets(enableRulesetIds, disableRulesetIds);
 
   const existingDynamic = await chrome.declarativeNetRequest.getDynamicRules();
-  const removeRuleIds = existingDynamic.map((r) => r.id);
   const addRules = [];
 
   const existingSession = await chrome.declarativeNetRequest.getSessionRules();
-  const removeSessionRuleIds = existingSession.map((r) => r.id);
   const addSessionRules = [];
+  let signedLists = null;
 
   if (state.enabled) {
     const storedLive = await chrome.storage.local.get("liveRules");
@@ -604,17 +721,23 @@ async function syncDNR(state) {
     if (state.rulesets.ruleset_trackers && Array.isArray(liveRules.trackers)) {
       addRules.push(...liveRules.trackers.slice(0, LIVE_TRACKERS_MAX));
     }
+
+    const storedSigned = await chrome.storage.local.get("signedLists");
+    signedLists = storedSigned.signedLists || null;
   }
 
-  await chrome.declarativeNetRequest.updateDynamicRules({
-    removeRuleIds,
-    addRules
-  });
+  // Listas firmadas: respetan los toggles de categoría; el malware siempre activo mientras la protección global lo esté
+  const skipCategories = [];
+  if (!state.rulesets.ruleset_ads) skipCategories.push("ads");
+  if (!state.rulesets.ruleset_trackers) skipCategories.push("trackers", "cname");
+  if (!state.rulesets.ruleset_malware) skipCategories.push("malware");
 
-  await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: removeSessionRuleIds,
-    addRules: addSessionRules
-  });
+  const dynamicResult = await applyDynamicRulesDiff(existingDynamic, addRules, signedLists, skipCategories);
+  dnrStatus.dynamicDropped = dynamicResult.dropped;
+  dnrStatus.dynamicRuleCount = dynamicResult.count;
+
+  await applySessionRulesDiff(existingSession, addSessionRules);
+  await chrome.storage.local.set({ dnrStatus: { ...dnrStatus, checkedAt: Date.now() } });
 
   await chrome.declarativeNetRequest.setExtensionActionOptions({
     displayActionCountAsBadgeText: state.enabled
@@ -704,6 +827,8 @@ async function flushPendingStats() {
     phishing: 0,
     streaming: 0,
     popunder: 0,
+    fingerprint: 0,
+    miner: 0,
     custom: 0
   };
   pendingRecent = [];
@@ -720,6 +845,8 @@ async function flushPendingStats() {
     phishing: (state.stats.phishing || 0) + (delta.phishing || 0),
     streaming: (state.stats.streaming || 0) + (delta.streaming || 0),
     popunder: (state.stats.popunder || 0) + (delta.popunder || 0),
+    fingerprint: (state.stats.fingerprint || 0) + (delta.fingerprint || 0),
+    miner: (state.stats.miner || 0) + (delta.miner || 0),
     custom: state.stats.custom + delta.custom
   };
 
@@ -754,6 +881,8 @@ function classifyRule(rule) {
     if (ruleId >= LIVE_TRACKERS_ID_START && ruleId < LIVE_TRACKERS_ID_START + LIVE_TRACKERS_MAX) {
       return "trackers";
     }
+    const signedCat = classifySignedRuleId(ruleId);
+    if (signedCat) return signedCat;
     return "custom";
   }
   if (rulesetId === "_session") {
@@ -804,10 +933,10 @@ if (chrome.declarativeNetRequest.onRuleMatchedDebug) {
 
 // Expiración automática de pausas temporales y sincronización periódica cada 24h
 chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name === AUTO_UPDATE_ALARM) {
+  if (alarm.name === AUTO_UPDATE_ALARM || alarm.name === LISTS_RETRY_ALARM) {
     const state = await getState();
     if (state.enabled) {
-      await updateLiveFilters().catch(() => {});
+      await refreshFilters().catch(() => {});
     }
     return;
   }
@@ -816,9 +945,47 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   await pruneExpiredWhitelist(state);
 });
 
+/**
+ * En builds empaquetados (Chrome Web Store / AMO), onRuleMatchedDebug no existe.
+ * Sincronizamos los bloqueos reales de la pestaña usando getMatchedRules({ tabId, minTimeStamp })
+ * con una marca de agua por pestaña para no contar dos veces y mantener estadísticas globales.
+ */
+async function syncTabMatchedStats(tabId) {
+  if (HAS_DEBUG_FEEDBACK || typeof tabId !== "number" || tabId < 0) return;
+  if (!chrome.declarativeNetRequest?.getMatchedRules) return;
+  try {
+    const minTimeStamp = tabMatchedWatermark.get(tabId) || 0;
+    const matched = await chrome.declarativeNetRequest.getMatchedRules({ tabId, minTimeStamp });
+    const list = matched.rulesMatchedInfo || [];
+    if (list.length === 0) return;
+    let maxTs = minTimeStamp;
+    let added = 0;
+    for (const item of list) {
+      if (typeof item.timeStamp === "number" && item.timeStamp <= minTimeStamp) continue;
+      if (typeof item.timeStamp === "number" && item.timeStamp > maxTs) maxTs = item.timeStamp;
+      const category = classifyRule(item.rule);
+      if (!category) continue;
+      const impact =
+        category === "urlClean" ? EVENT_IMPACT_WEIGHTS.urlClean : RESOURCE_IMPACT_WEIGHTS.other;
+      recordTabEvent(tabId, category, "", impact);
+      pendingStats.total += 1;
+      pendingStats[category] = (pendingStats[category] || 0) + 1;
+      added += 1;
+    }
+    if (maxTs > minTimeStamp) {
+      tabMatchedWatermark.set(tabId, maxTs);
+    }
+    if (added > 0) scheduleFlush();
+  } catch {
+    // getMatchedRules puede no estar disponible en pestañas internas
+  }
+}
+
 // Limpieza de contadores y pausas "solo esta pestaña" al cerrar pestañas
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await syncTabMatchedStats(tabId).catch(() => {});
   tabMetrics.delete(tabId);
+  tabMatchedWatermark.delete(tabId);
   const state = await getState();
   const nextWhitelist = state.whitelist.filter(
     (entry) => !(entry.mode === "tab" && entry.tabId === tabId)
@@ -833,15 +1000,19 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === "loading") {
     tabMetrics.set(tabId, createEmptyTabMetrics());
+    tabMatchedWatermark.set(tabId, Date.now());
+  } else if (changeInfo.status === "complete") {
+    syncTabMatchedStats(tabId).catch(() => {});
   }
 });
 
 async function ensureAutoUpdateAlarm() {
   const existing = await chrome.alarms.get(AUTO_UPDATE_ALARM);
-  if (!existing) {
+  // Cada 12 h con jitter inicial (evita picos simultáneos en el hosting estático)
+  if (!existing || existing.periodInMinutes !== 720) {
     await chrome.alarms.create(AUTO_UPDATE_ALARM, {
-      delayInMinutes: 60,
-      periodInMinutes: 1440
+      delayInMinutes: 2 + Math.floor(Math.random() * 28),
+      periodInMinutes: 720
     });
   }
 }
@@ -857,6 +1028,7 @@ async function initializeExtension() {
   }
   await pruneExpiredWhitelist(state);
   await syncDNR(state);
+  await reconcileContentModules(state).catch(() => {});
   await syncWebRTCPrivacy(state);
   await syncWhitelistAlarms(state.whitelist);
   await ensureAutoUpdateAlarm();
@@ -874,6 +1046,7 @@ async function getTabSummary(tabId) {
   if (typeof tabId !== "number" || tabId < 0) {
     return serializeTabMetrics(null);
   }
+  await syncTabMatchedStats(tabId);
   if (tabMetrics.has(tabId)) {
     return serializeTabMetrics(tabMetrics.get(tabId));
   }
@@ -1331,6 +1504,49 @@ async function updateLiveFilters() {
   };
 }
 
+async function getListsStatus() {
+  const { signedListsMeta, dnrStatus } = await chrome.storage.local.get(["signedListsMeta", "dnrStatus"]);
+  return { signed: signedListsMeta || null, dnr: dnrStatus || null };
+}
+
+/**
+ * Actualización unificada: primero listas firmadas (ligero, verificado); el parseo en el
+ * dispositivo (updateLiveFilters) queda solo como arranque si nunca hubo una lista firmada válida.
+ */
+async function refreshFilters() {
+  const signed = await updateSignedLists();
+  if (signed.ok) {
+    let state = await getState();
+    if (signed.updated) {
+      await syncDNR(state);
+      state = await getState();
+    }
+    const meta = (await getListsStatus()).signed || {};
+    const c = meta.counts || {};
+    const total = (c.ads || 0) + (c.trackers || 0) + (c.malware || 0) + (c.cname || 0);
+    return {
+      ok: true,
+      state,
+      signed: true,
+      updated: Boolean(signed.updated),
+      message: signed.updated
+        ? `Listas firmadas v${signed.version} verificadas y aplicadas (${total.toLocaleString("es-ES")} dominios).`
+        : `Ya tienes la versión más reciente (v${signed.version}).`
+    };
+  }
+  const { signedListsMeta } = await chrome.storage.local.get("signedListsMeta");
+  if (!signedListsMeta?.version) {
+    const legacy = await updateLiveFilters();
+    if (legacy.ok) {
+      const m = legacy.meta || {};
+      const totalLive = (m.adsCount || 0) + (m.malwareCount || 0) + (m.trackersCount || 0);
+      legacy.message = `Filtros actualizados (${legacy.sourcesOk}/${legacy.sourcesTotal} fuentes): +${totalLive.toLocaleString("es-ES")} reglas en vivo aplicadas.`;
+    }
+    return legacy;
+  }
+  return { ok: false, error: `${signed.error}. Se conserva la última lista verificada (v${signedListsMeta.version}).` };
+}
+
 async function handleMessage(msg, sender) {
   if (!msg || typeof msg.type !== "string") {
     return { ok: false, error: "Mensaje inválido" };
@@ -1347,7 +1563,7 @@ async function handleMessage(msg, sender) {
     }
 
     case "UPDATE_LIVE_FILTERS": {
-      return updateLiveFilters();
+      return refreshFilters();
     }
 
     case "GET_STATE": {
@@ -1369,7 +1585,13 @@ async function handleMessage(msg, sender) {
       }
       const tabSummary =
         typeof msg.tabId === "number" ? await getTabSummary(msg.tabId) : serializeTabMetrics(null);
-      return { ok: true, state, tabCount: tabSummary.total, tabSummary, webrtcStatus };
+      let tabUrl = "";
+      if (typeof msg.tabId === "number" && msg.tabId >= 0) {
+        tabUrl = await chrome.tabs.get(msg.tabId).then((t) => t.url || "").catch(() => "");
+      }
+      const privacy = computePrivacyScore(tabSummary, tabUrl);
+      const modules = describeModules(state);
+      return { ok: true, state, tabCount: tabSummary.total, tabSummary, webrtcStatus, listsStatus: await getListsStatus(), privacy, modules };
     }
 
     case "SET_GLOBAL_ENABLED": {
@@ -1377,10 +1599,12 @@ async function handleMessage(msg, sender) {
       state.enabled = Boolean(msg.enabled);
       await chrome.storage.local.set({ enabled: state.enabled });
       await syncDNR(state);
+      await reconcileContentModules(state).catch(() => {});
       const webrtcSync = await syncWebRTCPrivacy(state);
       return {
         ok: true,
         state,
+        modules: describeModules(state),
         webrtcStatus: webrtcSync.status,
         warning: webrtcSync.ok ? undefined : webrtcSync.reason
       };
@@ -1411,6 +1635,9 @@ async function handleMessage(msg, sender) {
       const state = await getState();
       state[msg.key] = Boolean(msg.enabled);
       await chrome.storage.local.set({ [msg.key]: state[msg.key] });
+      if (MODULE_FLAGS.includes(msg.key)) {
+        await reconcileContentModules(state).catch(() => {});
+      }
       let webrtcSync = null;
       if (msg.key === "webrtcProtectionEnabled") {
         webrtcSync = await syncWebRTCPrivacy(state);
@@ -1418,9 +1645,18 @@ async function handleMessage(msg, sender) {
       return {
         ok: true,
         state,
+        modules: describeModules(state),
         webrtcStatus: webrtcSync ? webrtcSync.status : await getWebRTCStatus(),
         warning: webrtcSync && !webrtcSync.ok ? webrtcSync.reason : undefined
       };
+    }
+
+    case "SET_FINGERPRINT_MODE": {
+      const mode = msg.mode === "strict" ? "strict" : "standard";
+      const state = await getState();
+      state.fingerprintMode = mode;
+      await chrome.storage.local.set({ fingerprintMode: mode });
+      return { ok: true, state };
     }
 
     case "PAUSE_SITE": {
@@ -1603,7 +1839,7 @@ async function handleMessage(msg, sender) {
     }
 
     case "RECORD_SHIELD_EVENT": {
-      const allowedCategories = ["clickfix", "phishing", "streaming", "popunder", "cookies"];
+      const allowedCategories = ["clickfix", "phishing", "streaming", "popunder", "cookies", "fingerprint", "miner"];
       const category = allowedCategories.includes(msg.category) ? msg.category : null;
       if (!category) return { ok: false };
       const domain = normalizeDomain(msg.domain) || extractHostname(sender?.url || "") || "sitio-desconocido";
@@ -1640,6 +1876,8 @@ async function handleMessage(msg, sender) {
         phishing: 0,
         streaming: 0,
         popunder: 0,
+        fingerprint: 0,
+        miner: 0,
         custom: 0
       };
       pendingRecent = [];
@@ -1707,6 +1945,10 @@ async function handleMessage(msg, sender) {
           typeof payload.fingerprintGuardEnabled === "boolean"
             ? payload.fingerprintGuardEnabled
             : current.fingerprintGuardEnabled,
+        fingerprintMode:
+          payload.fingerprintMode === "strict" || payload.fingerprintMode === "standard"
+            ? payload.fingerprintMode
+            : current.fingerprintMode,
         streamingShieldEnabled:
           typeof payload.streamingShieldEnabled === "boolean"
             ? payload.streamingShieldEnabled
@@ -1723,6 +1965,10 @@ async function handleMessage(msg, sender) {
           typeof payload.phishingGuardEnabled === "boolean"
             ? payload.phishingGuardEnabled
             : current.phishingGuardEnabled,
+        emergingThreatGuardEnabled:
+          typeof payload.emergingThreatGuardEnabled === "boolean"
+            ? payload.emergingThreatGuardEnabled
+            : current.emergingThreatGuardEnabled,
         webrtcProtectionEnabled:
           typeof payload.webrtcProtectionEnabled === "boolean"
             ? payload.webrtcProtectionEnabled
@@ -1737,6 +1983,7 @@ async function handleMessage(msg, sender) {
       const state = await getState();
       await pruneExpiredWhitelist(state);
       await syncDNR(state);
+      await reconcileContentModules(state).catch(() => {});
       const webrtcSync = await syncWebRTCPrivacy(state);
       await syncWhitelistAlarms(state.whitelist);
       return {

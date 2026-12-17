@@ -333,11 +333,29 @@
             <div class="filter-card-info">
               <div class="filter-title-row">
                 <h3>Escudo Anti-Fingerprinting</h3>
-                <span class="pill-count">Privacidad local</span>
+                <span class="pill-count">Canvas • Audio • WebGL</span>
               </div>
-              <p>Suaviza señales de huella digital (concurrencia de CPU, batería y canvas pequeño) sin afectar sitios ni multimedia.</p>
+              <p>Añade ruido determinista por sesión en Canvas y Audio, y agrupa señales de hardware. En modo Estricto también generaliza WebGL, idiomas y precisión temporal.</p>
+              <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
+                <label for="opt-fingerprint-mode" style="font-size:12px;color:var(--text-secondary);">Nivel:</label>
+                <select id="opt-fingerprint-mode" class="domain-select" aria-label="Modo de protección anti-fingerprinting">
+                  <option value="standard">Estándar (equilibrado)</option>
+                  <option value="strict">Estricto (máxima privacidad)</option>
+                </select>
+              </div>
             </div>
             <button id="opt-toggle-fingerprint" class="switch" role="switch" aria-checked="true" aria-label="Activar escudo anti-fingerprinting"></button>
+          </div>
+
+          <div class="filter-card">
+            <div class="filter-card-info">
+              <div class="filter-title-row">
+                <h3>Detector de Amenazas Emergentes</h3>
+                <span class="pill-count accent-rose">Nuevo • Criptomineros</span>
+              </div>
+              <p>Detecta conexiones a pools de criptominado, ráfagas anómalas de Web Workers con WebAssembly y scripts inline altamente ofuscados en tiempo inactivo.</p>
+            </div>
+            <button id="opt-toggle-threats" class="switch" role="switch" aria-checked="true" aria-label="Activar detector de amenazas emergentes"></button>
           </div>
 
           <div class="filter-card">
@@ -349,7 +367,7 @@
               <p>Impide que páginas web expongan tu IP local o real mediante WebRTC (política nativa de Chromium). Recomendado si usas VPN • Actívalo solo si deseas ocultar tu IP local en WebRTC.</p>
               <div id="webrtc-feedback" class="form-feedback" role="status" hidden></div>
             </div>
-            <button id="opt-toggle-webrtc" class="switch" role="switch" aria-checked="true" aria-label="Activar escudo Anti-Fugas WebRTC"></button>
+            <button id="opt-toggle-webrtc" class="switch" role="switch" aria-checked="false" aria-label="Activar escudo Anti-Fugas WebRTC"></button>
           </div>
         </div>
       </section>

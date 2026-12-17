@@ -2,11 +2,12 @@
   "manifest_version": 3,
   "name": "CrystAD — Bloqueador de Publicidad y Malware",
   "short_name": "CrystAD",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Bloqueador ultraligero multicapa de publicidad, rastreadores, malware, phishing homográfico, cookies y anti-adblock con motor nativo Manifest V3.",
   "permissions": [
     "declarativeNetRequest",
     "declarativeNetRequestFeedback",
+    "scripting",
     "storage",
     "activeTab",
     "alarms",
@@ -47,49 +48,6 @@
         "content/shields.js"
       ],
       "run_at": "document_start"
-    },
-    {
-      "matches": [
-        "http://*/*",
-        "https://*/*"
-      ],
-      "js": [
-        "content/cookie-rejector.js"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "http://*/*",
-        "https://*/*"
-      ],
-      "js": [
-        "content/defuser-main.js",
-        "content/clipboard-guard-main.js",
-        "content/popunder-guard-main.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN"
-    },
-    {
-      "matches": [
-        "*://*.twitch.tv/*"
-      ],
-      "js": [
-        "content/twitch-guard-main.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN"
-    },
-    {
-      "matches": [
-        "*://*.youtube.com/*"
-      ],
-      "js": [
-        "content/youtube-guard-main.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN"
     }
   ],
   "declarative_net_request": {

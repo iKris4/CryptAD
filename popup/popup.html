@@ -80,6 +80,18 @@
       </div>
     </section>
 
+    <!-- Puntuación de privacidad del sitio (cálculo local) -->
+    <section id="privacy-card" class="privacy-card" aria-label="Puntuación de privacidad del sitio" hidden>
+      <div class="privacy-head">
+        <span id="privacy-grade" class="privacy-grade">A</span>
+        <div class="privacy-title">
+          <span class="privacy-label">Privacidad del sitio</span>
+          <span id="privacy-score" class="privacy-score">100/100</span>
+        </div>
+      </div>
+      <ul id="privacy-factors" class="privacy-factors"></ul>
+    </section>
+
     <!-- Compact Active-Tab Impact Breakdown + On-Demand Domain Inspector -->
     <section class="impact-card" aria-label="Impacto en la pestaña activa">
       <button
@@ -153,6 +165,17 @@
           <span id="malware-lock-badge" class="lock-badge" hidden>Siempre activo</span>
         </div>
         <button id="toggle-malware" class="switch" type="button" role="switch" aria-checked="true" aria-label="Escudo contra malware y phishing"></button>
+      </div>
+    </section>
+
+    <!-- Suite Modules Drawer (carga dinámica con coste cero al desactivar) -->
+    <section class="modules-card" aria-label="Módulos de privacidad">
+      <button id="btn-modules-toggle" class="modules-summary-btn" type="button" aria-expanded="false">
+        <span id="modules-summary-text">Módulos de la suite</span>
+        <span class="modules-chevron" aria-hidden="true">▾</span>
+      </button>
+      <div id="modules-drawer" class="modules-drawer" hidden>
+        <ul id="modules-list" class="modules-list"></ul>
       </div>
     </section>
 

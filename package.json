@@ -1,0 +1,14 @@
+{
+  "name": "crystad",
+  "version": "2.1.0",
+  "private": true,
+  "description": "CrystAD â€” suite de privacidad para el navegador (sin dependencias de build)",
+  "scripts": {
+    "check": "node tools/check-extension.mjs",
+    "test": "node --test tests/",
+    "lists": "node tools/build-lists.mjs",
+    "keygen": "node tools/keygen.mjs",
+    "package": "node tools/package.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

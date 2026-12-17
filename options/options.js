@@ -44,6 +44,8 @@
   const optToggleCookies = document.getElementById("opt-toggle-cookies");
   const optToggleDefuser = document.getElementById("opt-toggle-defuser");
   const optToggleFingerprint = document.getElementById("opt-toggle-fingerprint");
+  const optFingerprintMode = document.getElementById("opt-fingerprint-mode");
+  const optToggleThreats = document.getElementById("opt-toggle-threats");
   const optTogglePhishing = document.getElementById("opt-toggle-phishing");
   const optToggleWebRTC = document.getElementById("opt-toggle-webrtc");
   const webrtcStatusPill = document.getElementById("webrtc-status-pill");
@@ -85,6 +87,8 @@
     trackers: "Rastreadores",
     urlClean: "URL limpiada",
     cookies: "Cookies rechazadas",
+    fingerprint: "Fingerprinting",
+    miner: "Criptominero / Amenaza",
     custom: "Personalizado"
   };
 
@@ -394,7 +398,7 @@
     webrtcStatusPill.textContent = "Inactivo • 0% CPU";
   }
 
-  function render(state, webrtcStatus) {
+  function render(state, webrtcStatus, listsStatus) {
     currentState = state;
 
     sidebarDot.classList.toggle("disabled", !state.enabled);
@@ -402,8 +406,8 @@
     btnGlobalToggle.textContent = state.enabled ? "Desactivar" : "Activar";
 
     const ads = (state.stats.ads || 0) + (state.stats.streaming || 0) + (state.stats.popunder || 0);
-    const malware = (state.stats.malware || 0) + (state.stats.clickfix || 0) + (state.stats.phishing || 0);
-    const trackers = state.stats.trackers || 0;
+    const malware = (state.stats.malware || 0) + (state.stats.clickfix || 0) + (state.stats.phishing || 0) + (state.stats.miner || 0);
+    const trackers = (state.stats.trackers || 0) + (state.stats.fingerprint || 0);
     const urlClean = state.stats.urlClean || 0;
     const custom = state.stats.custom || 0;
 
@@ -448,13 +452,32 @@
     setSwitchState(optToggleCookies, state.cookieAutoRejectEnabled, !state.enabled);
     setSwitchState(optToggleDefuser, state.defuserEnabled, !state.enabled);
     setSwitchState(optToggleFingerprint, state.fingerprintGuardEnabled, !state.enabled);
+    if (optFingerprintMode) {
+      optFingerprintMode.value = state.fingerprintMode === "strict" ? "strict" : "standard";
+      optFingerprintMode.disabled = !state.enabled || !state.fingerprintGuardEnabled;
+    }
+    setSwitchState(optToggleThreats, state.emergingThreatGuardEnabled, !state.enabled);
     setSwitchState(optTogglePhishing, state.phishingGuardEnabled, !state.enabled);
     setSwitchState(optToggleWebRTC, state.webrtcProtectionEnabled, !state.enabled);
     renderWebRTCStatus(state, webrtcStatus);
 
     const meta = state.liveFiltersMeta || {};
     const liveTotal = (meta.adsCount || 0) + (meta.malwareCount || 0) + (meta.trackersCount || 0);
-    if (meta.updatedAt) {
+    const signedMeta = listsStatus?.signed || null;
+    if (signedMeta?.version) {
+      const c = signedMeta.counts || {};
+      const signedTotal = (c.ads || 0) + (c.trackers || 0) + (c.malware || 0) + (c.cname || 0);
+      const dateStr = signedMeta.updatedAt
+        ? new Date(signedMeta.updatedAt).toLocaleString("es-ES", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit"
+          })
+        : signedMeta.version;
+      filterSyncStatus.textContent =
+        `Listas firmadas v${signedMeta.version} (${dateStr}, auto-sync cada 12 h) • ${signedTotal.toLocaleString("es-ES")} dominios verificados (Ed25519)`;
+    } else if (meta.updatedAt) {
       const dateStr = new Date(meta.updatedAt).toLocaleString("es-ES", {
         day: "2-digit",
         month: "2-digit",
@@ -462,9 +485,9 @@
         minute: "2-digit"
       });
       filterSyncStatus.textContent =
-        `Última actualización: ${dateStr} (auto-sync cada 24 h) • +${liveTotal.toLocaleString("es-ES")} reglas en vivo y ${(meta.cosmeticDomains || 0).toLocaleString("es-ES")} sitios cosméticos`;
+        `Última actualización: ${dateStr} (auto-sync cada 12 h) • +${liveTotal.toLocaleString("es-ES")} reglas en vivo y ${(meta.cosmeticDomains || 0).toLocaleString("es-ES")} sitios cosméticos`;
     } else {
-      filterSyncStatus.textContent = "80,022 reglas base activas • Auto-sync cada 24 h • Pulsa para sincronizar ahora";
+      filterSyncStatus.textContent = "80,001 reglas base activas • Auto-sync cada 12 h • Pulsa para sincronizar ahora";
     }
 
     renderWhitelist(state.whitelist);
@@ -563,8 +586,17 @@
   bindFeatureToggle(optToggleCookies, "cookieAutoRejectEnabled");
   bindFeatureToggle(optToggleDefuser, "defuserEnabled");
   bindFeatureToggle(optToggleFingerprint, "fingerprintGuardEnabled");
+  bindFeatureToggle(optToggleThreats, "emergingThreatGuardEnabled");
   bindFeatureToggle(optTogglePhishing, "phishingGuardEnabled");
   bindFeatureToggle(optToggleWebRTC, "webrtcProtectionEnabled");
+
+  if (optFingerprintMode) {
+    optFingerprintMode.addEventListener("change", async () => {
+      const mode = optFingerprintMode.value === "strict" ? "strict" : "standard";
+      const res = await sendMessage({ type: "SET_FINGERPRINT_MODE", mode });
+      if (res.ok && res.state) render(res.state);
+    });
+  }
 
   btnUpdateFilters.addEventListener("click", async () => {
     if (btnUpdateFilters.disabled) return;
@@ -581,6 +613,7 @@
         const m = res.meta || {};
         const totalLive = (m.adsCount || 0) + (m.malwareCount || 0) + (m.trackersCount || 0);
         filterSyncFeedback.textContent =
+          res.message ||
           `Filtros actualizados (${res.sourcesOk}/${res.sourcesTotal} fuentes): +${totalLive.toLocaleString("es-ES")} reglas en vivo aplicadas.`;
       } else {
         filterSyncFeedback.classList.add("error");
@@ -631,7 +664,7 @@
     if (!currentState) return;
     const exportPayload = {
       app: "CrystAD",
-      version: "2.0.0",
+      version: "2.1.0",
       exportedAt: new Date().toISOString(),
       enabled: currentState.enabled,
       rulesets: currentState.rulesets,
@@ -640,10 +673,12 @@
       cookieAutoRejectEnabled: currentState.cookieAutoRejectEnabled,
       defuserEnabled: currentState.defuserEnabled,
       fingerprintGuardEnabled: currentState.fingerprintGuardEnabled,
+      fingerprintMode: currentState.fingerprintMode || "standard",
       streamingShieldEnabled: currentState.streamingShieldEnabled,
       clipboardGuardEnabled: currentState.clipboardGuardEnabled,
       fakeButtonGuardEnabled: currentState.fakeButtonGuardEnabled,
       phishingGuardEnabled: currentState.phishingGuardEnabled,
+      emergingThreatGuardEnabled: currentState.emergingThreatGuardEnabled,
       webrtcProtectionEnabled: currentState.webrtcProtectionEnabled,
       whitelist: currentState.whitelist,
       siteRepairs: currentState.siteRepairs,
@@ -668,7 +703,7 @@
       const parsed = JSON.parse(text);
       const res = await sendMessage({ type: "IMPORT_CONFIG", config: parsed });
       if (res.ok) {
-        render(res.state);
+        render(res.state, res.webrtcStatus);
         showFeedback(backupFeedback, "Configuración restaurada con éxito.");
       } else {
         showFeedback(backupFeedback, res.error || "Archivo incompatible.", true);
@@ -683,11 +718,11 @@
   chrome.storage.onChanged.addListener((_changes, area) => {
     if (area !== "local") return;
     sendMessage({ type: "GET_STATE" }).then((res) => {
-      if (res.ok && res.state) render(res.state, res.webrtcStatus);
+      if (res.ok && res.state) render(res.state, res.webrtcStatus, res.listsStatus);
     });
   });
 
   sendMessage({ type: "GET_STATE" }).then((res) => {
-    if (res.ok && res.state) render(res.state, res.webrtcStatus);
+    if (res.ok && res.state) render(res.state, res.webrtcStatus, res.listsStatus);
   });
 })();

@@ -1,0 +1,34 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validar manifests, sintaxis y rulesets DNR
+        run: node tools/check-extension.mjs
+      - name: Verificar que manifest.firefox.json está sincronizado
+        run: |
+          python scripts/compile-rules.py --firefox-manifest
+          git diff --exit-code manifest.firefox.json
+      - name: Pruebas unitarias
+        run: node --test tests/
+      - name: Empaquetar (Chrome y Firefox)
+        run: node tools/package.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crystad-packages
+          path: dist/*.zip
+          retention-days: 14

@@ -5,7 +5,6 @@
 
 (() => {
   let defuserActive = true;
-  let fingerprintActive = true;
 
   window.addEventListener("crystad-config", (e) => {
     if (!e.detail) return;
@@ -13,9 +12,6 @@
       defuserActive = e.detail.defuser;
     } else if (typeof e.detail.enabled === "boolean") {
       defuserActive = e.detail.enabled;
-    }
-    if (typeof e.detail.fingerprintGuard === "boolean") {
-      fingerprintActive = e.detail.fingerprintGuard;
     }
   });
 
@@ -158,76 +154,4 @@
     // Ignorar
   }
 
-  // =========================================================================
-  // 4. SCRIPTLET: fingerprintShield (suavizado básico de huella sin romper UI)
-  // =========================================================================
-  try {
-    const realConcurrency = navigator.hardwareConcurrency || 4;
-    const bucketConcurrency = realConcurrency >= 8 ? 8 : 4;
-    Object.defineProperty(navigator, "hardwareConcurrency", {
-      configurable: true,
-      get: () => (fingerprintActive ? bucketConcurrency : realConcurrency)
-    });
-  } catch {
-    // Ignorar
-  }
-
-  try {
-    if ("deviceMemory" in navigator) {
-      const realMemory = navigator.deviceMemory || 8;
-      const bucketMemory = realMemory >= 8 ? 8 : 4;
-      Object.defineProperty(navigator, "deviceMemory", {
-        configurable: true,
-        get: () => (fingerprintActive ? bucketMemory : realMemory)
-      });
-    }
-  } catch {
-    // Ignorar
-  }
-
-  try {
-    if (typeof navigator.getBattery === "function") {
-      const origGetBattery = navigator.getBattery.bind(navigator);
-      navigator.getBattery = function () {
-        if (!fingerprintActive) {
-          return origGetBattery();
-        }
-        return Promise.resolve({
-          charging: true,
-          chargingTime: 0,
-          dischargingTime: Infinity,
-          level: 1,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-          dispatchEvent: () => true
-        });
-      };
-    }
-  } catch {
-    // Ignorar
-  }
-
-  try {
-    const sessionNoiseSeed = (Date.now() % 7) + 1;
-    const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-    HTMLCanvasElement.prototype.toDataURL = function (...args) {
-      if (fingerprintActive && this.width > 0 && this.height > 0 && this.width <= 300 && this.height <= 150) {
-        try {
-          const ctx = this.getContext("2d");
-          if (ctx) {
-            const px = ctx.getImageData(0, 0, 1, 1);
-            if (px && px.data && px.data.length === 4) {
-              px.data[0] = (px.data[0] + sessionNoiseSeed) & 255;
-              ctx.putImageData(px, 0, 0);
-            }
-          }
-        } catch {
-          // Canvas tainted por CORS: devolver resultado original sin error
-        }
-      }
-      return origToDataURL.apply(this, args);
-    };
-  } catch {
-    // Ignorar
-  }
 })();

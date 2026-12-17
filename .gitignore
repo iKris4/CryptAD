@@ -12,3 +12,8 @@ desktop.ini
 *.pem
 *.log
 .env
+
+# Signing keys & build output
+.secrets/
+dist/
+node_modules/

@@ -626,7 +626,7 @@ def generate_firefox_manifest(dry_run: bool = False) -> int:
     bg = ff.get("background", {})
     sw = bg.get("service_worker")
     if sw:
-        bg["scripts"] = [sw]
+        bg["scripts"] = ["background/updater.js", "background/privacy-score.js", "background/modules.js", sw]
         ff["background"] = bg
 
     ff["browser_specific_settings"] = {
